@@ -8,51 +8,34 @@ aplicativo (`Home` e `Alertas`) estão implementados.
 
 ## Arquitetura
 
-- **Modelo (`src/backend/ml/`)**: lê INMET A301 + features Open-Meteo, treina
-  classificadores Random Forest com KMeans (`k=3`), salva artefatos e expõe
-  CLI (`predict.py`) e API FastAPI (`api.py`).
-- **Coletor (`collect_inmet.py`)**: busca a série horária recente do INMET A301
-  e do Open-Meteo (com backfill automático das últimas 48h quando o buffer
-  local tem menos de 24h), garantindo que `predict.py` funcione já na primeira
-  execução.
+- **Modelo (`src/backend/ml/`)**: modelo final do PSI3 (Logistic Regression
+  multinomial v1.0.0, `modelo_final/modelo_chuva.json`), servido por
+  `api.py` (FastAPI) e `predict.py` (CLI). Contrato completo em
+  [`docs/api-ml.md`](api-ml.md).
+- **Coletor (`collect_inmet.py`)**: série horária do INMET A301 (com máx./mín.
+  da hora) e backfill de 48h do Open-Meteo quando faltam 25 horas seguidas.
 - **API (`http://localhost:8000`)**: `GET /prever/atual`, `POST /prever`,
-  `POST /prever/todos`, `GET /health` e `GET /modelos`.
+  `POST /prever/observacoes`, `GET /modelo`, `GET /alertas/bairros/{bairro}`, entre outros.
 - **Pipeline de decisão por bairro (`src/backend/pipeline/`)**:
   - `consultar_previsao.py`: consulta a API (`ML_API_URL`) com timeout e
-    fallback automático para `outputs/previsao.json` ou inferência local.
-  - `verificar_alerta.py`: cruza a previsão de 3h com o `score_risco` de
-    `data/score_bairro.csv` (por nome de bairro, coordenadas ou endereço via
-    Nominatim + centróide mais próximo em `data/bairros_geo.csv`).
+    fallback para `outputs/previsao.json` ou inferência local.
+  - `verificar_alerta.py`: cruza o `nivel_chuva` com o `score_risco` de
+    `data/score_bairro.csv` (a mesma matriz é usada por `GET /alertas/bairros`).
 - **Firestore e App (`scripts/sync-previsao.mjs`, `src/services/previsao.ts`)**:
   - Publica a previsão em `/previsoes/atual` via Admin REST (mantendo
     `firestore.rules` somente leitura no cliente).
-  - As telas `Home` e `Alertas` leem `/previsoes/atual` (com fallback para
-    `EXPO_PUBLIC_ML_API_URL` em desenvolvimento) e exibem a decisão combinada
-    (`combinarPrevisaoERisco`).
+  - As telas `Home` e `Alertas` mostram as chances calibradas e a decisão
+    combinada (`combinarPrevisaoERisco`).
 
 ## O que o modelo responde
 
-`POST /prever` recebe um vetor de features meteorológicas e devolve, para um
-alvo:
+Chuva acumulada nas próximas 3 horas em 4 classes e dois alertas:
 
-```json
-{
-  "alvo": "3h_acum_10mm",
-  "probabilidade": 0.12,
-  "alerta": false,
-  "monitoramento": true,
-  "nivel": "atencao",
-  "horizonte_h": 3,
-  "limiar_mm": 10,
-  "limiar_probabilidade": 0.011,
-  "limiar_forte": 0.128
-}
-```
-
-- `monitoramento=true`: passou do limiar de atenção (recall ≥ 0,80).
-- `alerta=true`: passou do limiar forte (F1 máximo).
-- `GET /prever/atual` lê o buffer de 24h (`observacoes_inmet_a301.csv`),
-  calcula as 45 features e retorna todos os alvos e a recomendação.
+| Nível do modelo (`nivel`) | Regra | `nivel_chuva` (app) |
+|---|---|---|
+| `alerta_chuva_forte` | P(Forte) ≥ 0,28 | `alerta` |
+| `atencao_chuva_moderada_ou_forte` | P(Moderada) + P(Forte) ≥ 0,49 | `monitoramento` |
+| `sem_alerta` | nenhum dos dois | `sem_alerta` |
 
 ## Regra de decisão implementada
 

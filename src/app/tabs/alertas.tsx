@@ -401,7 +401,14 @@ function CartaoPrevisao3h({
         <Text style={styles.metricaItem}>
           Chuva ≥10 mm:{" "}
           <Text style={styles.metricaForte}>
-            {formatarProbabilidade(previsao.probabilidade3hAcum10mm)}
+            {formatarProbabilidade(previsao.chanceForte)}
+          </Text>
+        </Text>
+
+        <Text style={styles.metricaItem}>
+          Mais provável:{" "}
+          <Text style={styles.metricaForte}>
+            {previsao.classeMaisProvavel || "—"}
           </Text>
         </Text>
 

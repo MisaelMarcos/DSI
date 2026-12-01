@@ -230,25 +230,22 @@ export function avaliarGatilhosDeAlerta(
 
   const lista: Omit<NotificacaoDisparada, "id" | "horario">[] = [];
 
-  // Trigger 1: Alerta de Chuva Forte
+  // Trigger 1: Alerta de Chuva Forte (limiar do modelo final: P(Forte) >= 0,28)
   const chuvaForteDetectada =
     previsao.alerta ||
     previsao.nivelChuva === "alerta" ||
-    previsao.probabilidade3hAcum10mm >= previsao.limiarForte3hAcum10mm;
+    previsao.probForte >= previsao.limiarForte;
 
   if (preferencias.chuva && chuvaForteDetectada) {
-    const pctChuvaForte = Math.round(
-      Math.max(
-        previsao.probabilidade3hAcum10mm,
-        previsao.probabilidade3h10mm,
-      ) * 100,
-    );
+    // A chance calibrada de chuva forte fica baixa mesmo em alerta (chuva
+    // forte é rara), então o texto mostra a chance de chover e cita o risco.
+    const pctChuva = Math.round(previsao.chanceChuva * 100);
     lista.push({
       categoria: "chuva",
       bairro: nomeBairro,
       severidade: "alta",
       titulo: "Chuva forte prevista",
-      corpo: `${pctChuvaForte}% de chance de chuva forte nas próximas horas.`,
+      corpo: `${pctChuva}% de chance de chuva, com risco de pancada forte nas próximas horas.`,
     });
   }
 
@@ -280,7 +277,7 @@ export function gerarAssinaturaGatilho(
 ): string {
   const carimbo =
     previsao.fonteObservacao.startsWith("SIMULACAO")
-      ? `sim-${previsao.nivelChuva}-${Math.round(previsao.probabilidade3hAcum10mm * 100)}`
+      ? `sim-${previsao.nivelChuva}-${Math.round(previsao.probForte * 100)}`
       : previsao.observacaoLocal ||
         previsao.geradoEm?.toISOString().slice(0, 13) ||
         "atual";

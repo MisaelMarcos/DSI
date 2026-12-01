@@ -22,59 +22,36 @@ REPO_ROOT = BASE_DIR.parents[2]
 ML_DIR = REPO_ROOT / "src" / "backend" / "ml"
 PREVISAO_JSON_PATH = ML_DIR / "outputs" / "previsao.json"
 LIVE_CSV_PATH = REPO_ROOT / "dados" / "clima" / "observacoes_inmet_a301.csv"
-METADATA_PATH = ML_DIR / "models" / "metadata.json"
+MODELO_PATH = ML_DIR / "modelo_final" / "modelo_chuva.json"
 
 DEFAULT_ML_API_URL = os.environ.get("ML_API_URL", "http://localhost:8000")
 
 
 def _resumir_resposta(dados: dict, origem: str) -> dict:
-    principal = dados.get("previsao_principal") or dados.get("previsoes", {}).get(
-        "3h_acum_10mm", {}
-    )
-    intensidade = dados.get("previsao_intensidade") or dados.get(
-        "previsoes", {}
-    ).get("3h_10mm", {})
-    moderada_3h = dados.get("previsoes", {}).get("3h_5mm", {})
-
-    alerta_forte = bool(
-        (principal and principal.get("alerta"))
-        or (intensidade and intensidade.get("alerta"))
-    )
-    monitoramento = bool(
-        alerta_forte
-        or (principal and principal.get("monitoramento"))
-        or (intensidade and intensidade.get("monitoramento"))
-        or (moderada_3h and moderada_3h.get("monitoramento"))
-    )
-
-    if alerta_forte:
-        nivel_chuva = "alerta"
-    elif monitoramento:
-        nivel_chuva = "monitoramento"
-    else:
-        nivel_chuva = "sem_alerta"
-
+    """Resume a resposta de /prever/atual (modelo final: Logistic Regression do PSI3)."""
+    nivel_chuva = dados.get("nivel_chuva")
+    if nivel_chuva not in {"alerta", "monitoramento", "sem_alerta"}:
+        nivel_chuva = "sem_previsao"
+    alertas = dados.get("alertas") or {}
     return {
-        "disponivel": True,
+        "disponivel": nivel_chuva != "sem_previsao",
         "origem": origem,
         "gerado_em": dados.get("gerado_em"),
-        "modelo_versao": dados.get("modelo_versao"),
+        "referencia_utc": dados.get("referencia_utc"),
+        "modelo_versao": (dados.get("modelo") or {}).get("versao"),
         "nivel_chuva": nivel_chuva,
-        "alerta": alerta_forte,
-        "monitoramento": monitoramento,
-        "probabilidade_3h_acum_10mm": (
-            principal.get("probabilidade") if principal else None
-        ),
-        "probabilidade_3h_10mm": (
-            intensidade.get("probabilidade") if intensidade else None
-        ),
+        "nivel_modelo": dados.get("nivel"),
+        "alerta": bool((alertas.get("chuva_forte") or {}).get("ativo")),
+        "monitoramento": bool((alertas.get("chuva_moderada_ou_forte") or {}).get("ativo")),
+        "probabilidades": dados.get("probabilidades"),
+        "prob_forte": dados.get("prob_forte"),
+        "prob_moderada_ou_forte": dados.get("prob_moderada_ou_forte"),
+        "chances_estimadas": dados.get("chances_estimadas"),
+        "simulado": bool(dados.get("simulado")),
         "observacao": dados.get("observacao", {}),
-        "previsao_principal": principal,
-        "previsao_intensidade": intensidade,
-        "previsoes": dados.get("previsoes", {}),
         "recomendacao": dados.get(
             "recomendacao",
-            "Sem indicativo de chuva significativa nas proximas horas.",
+            "Sem indicativo de chuva relevante nas proximas 3 horas.",
         ),
     }
 
@@ -83,12 +60,12 @@ def _tentar_inferencia_local() -> dict | None:
     if PREVISAO_JSON_PATH.exists():
         try:
             dados = json.loads(PREVISAO_JSON_PATH.read_text(encoding="utf-8"))
-            if "previsao_principal" in dados or "previsoes" in dados:
+            if "nivel_chuva" in dados and "probabilidades" in dados:
                 return _resumir_resposta(dados, origem="arquivo_previsao")
         except Exception:  # noqa: BLE001
             pass
 
-    if METADATA_PATH.exists() and LIVE_CSV_PATH.exists():
+    if MODELO_PATH.exists() and LIVE_CSV_PATH.exists():
         try:
             if str(ML_DIR) not in sys.path:
                 sys.path.insert(0, str(ML_DIR))
@@ -135,14 +112,15 @@ def consultar_previsao(
         "gerado_em": None,
         "modelo_versao": None,
         "nivel_chuva": "sem_previsao",
+        "nivel_modelo": None,
         "alerta": False,
         "monitoramento": False,
-        "probabilidade_3h_acum_10mm": None,
-        "probabilidade_3h_10mm": None,
+        "probabilidades": None,
+        "prob_forte": None,
+        "prob_moderada_ou_forte": None,
+        "chances_estimadas": None,
+        "simulado": False,
         "observacao": {},
-        "previsao_principal": None,
-        "previsao_intensidade": None,
-        "previsoes": {},
         "recomendacao": (
             "Previsao de chuva indisponivel no momento. "
             "Exibindo apenas o risco historico do bairro."

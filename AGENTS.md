@@ -16,9 +16,11 @@ O projeto é composto por três camadas integradas:
      - **Localização por GPS:** o botão "Usar minha localização atual" (`src/components/botao-localizacao.tsx`, hook `useLocalizacaoBairro`) usa `expo-location` e `bairroMaisProximo` (`src/lib/bairros.ts`, Haversine sobre os centroides de `src/data/bairros-coordenadas.ts`, espelho de `verificar_alerta.py`). Está no `SeletorBairroModal` e em `signup.tsx`; acima de 8 km do centroide mais próximo o app considera o usuário fora do Recife.
 
 2. **Módulo de Machine Learning — Previsão 3h (`src/backend/ml/`)**
-   - **Stack:** Python 3.12+, scikit-learn (Random Forest + KMeans), pandas, FastAPI + Uvicorn.
-   - **Fontes:** Estação automática **INMET Recife (A301)** + reanálise/previsão **Open-Meteo** (com backfill automático de 48h em `collect_inmet.py` para evitar *cold start*).
-   - **Alvo principal:** `3h_acum_10mm` (acumulado ≥ 10 mm em 3h), apoiado por `3h_10mm` (pico horário ≥ 10 mm) e `3h_5mm` (chuva moderada ≥ 5 mm).
+   - **Modelo:** modelo final do PSI3 — Logistic Regression multinomial v1.0.0, congelada em `modelo_final/modelo_chuva.json` (hash conferido na subida). Inferência só com numpy/pandas (`inferencia.py`, `preparacao.py`).
+   - **Stack:** Python 3.12+, pandas, numpy, pydantic, FastAPI + Uvicorn (scikit-learn só para `gerar_calibracao.py` e o legado).
+   - **Fontes:** Estação automática **INMET Recife (A301)** + **Open-Meteo** como backfill (48h em `collect_inmet.py` quando faltam 25 horas seguidas).
+   - **Alvo:** chuva acumulada nas próximas 3h em 4 classes (Sem chuva < 0,2 mm, Fraca < 2,5, Moderada < 10, Forte ≥ 10). Alertas: chuva forte (P(Forte) ≥ 0,28) e moderada ou forte (P(Mod)+P(Forte) ≥ 0,49).
+   - **Exibição:** o app mostra `chances_estimadas` (calibradas); as probabilidades brutas só decidem os alertas. Detalhes em `docs/api-ml.md`.
 
 3. **Pipeline de Risco Histórico por Bairro (`src/backend/pipeline/`)**
    - **Stack:** Python (`requests`, `beautifulsoup4`, Nominatim, Open-Meteo Elevation).
@@ -70,12 +72,14 @@ src\backend\ml\.venv\Scripts\python.exe src\backend\ml\predict.py --saida src\ba
 src\backend\ml\.venv\Scripts\python.exe -m uvicorn api:app --app-dir src/backend/ml --host 0.0.0.0 --port 8000
 ```
 
-**Endpoints disponíveis na porta `8000`:**
-- `GET /health` — Status dos 7 modelos carregados.
-- `GET /modelos` — Metadados, limiares e métricas de validação.
-- `GET /prever/atual?coletar=false` — Retorna a previsão de 3h a partir de `dados/clima/observacoes_inmet_a301.csv` (faz backfill automático se houver `< 24` horas).
+**Endpoints disponíveis na porta `8000`** (documentação completa em `docs/api-ml.md` e em `http://localhost:8000/docs`):
+- `GET /health` — Status, versão e hash do modelo final.
+- `GET /modelo` e `GET /modelo/features` — Limiares, métricas e as 33 features.
+- `POST /prever` (33 features), `POST /prever/lote` e `POST /prever/observacoes` (≥ 25 horas seguidas de observações).
+- `GET /prever/atual?coletar=false` — Previsão a partir de `dados/clima/observacoes_inmet_a301.csv` (coleta/backfill se faltarem 25 horas seguidas ou com `coletar=true`).
 - `POST /prever/simular` — Ativa ou restaura cenários de teste (`{"cenario": "real" | "monitoramento" | "chuva_forte"}`).
-- `POST /prever` e `POST /prever/todos` — Inferência direta recebendo vetor de features.
+- `GET /alertas/atual`, `GET /alertas/bairros` e `GET /alertas/bairros/{bairro}` — Alerta da cidade e alerta combinado por bairro.
+- `GET /observacoes/recentes` — Últimas horas do buffer ao vivo.
 
 ---
 
@@ -192,6 +196,8 @@ Todo agente de IA **deve** executar estas validações antes de concluir uma alt
    ```powershell
    Push-Location src/backend/ml
    .\.venv\Scripts\python.exe -m pytest -q
+   # com a API no ar: 20 requisições de teste + relatório em outputs/
+   .\.venv\Scripts\python.exe testar_requisicoes.py
    Pop-Location
    ```
 3. **Verificação de Servidores Ativos:**

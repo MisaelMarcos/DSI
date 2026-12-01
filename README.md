@@ -143,8 +143,8 @@ publicados.
   Expo Go os interruptores salvam apenas a preferência local, e o envio real
   exige uma development build.
 - **Docker**: ambiente padronizado para executar o servidor do Expo.
-- **Python + scikit-learn + FastAPI**: treino dos classificadores de chuva,
-  KMeans, validação temporal e API local (`src/backend/ml/`).
+- **Python + FastAPI**: API local (`src/backend/ml/`) que serve o modelo
+  final do PSI3 (Logistic Regression, previsão de chuva em 3 h em 4 classes).
 - **INMET A301 + Open-Meteo**: chuva observada e features atmosféricas
   históricas/atuais para o modelo de previsão.
 
@@ -554,36 +554,32 @@ O `--apply` grava 94 documentos em `scores` e 94 em `bairros`.
 Métrica de alerta prevista: usuário cadastra endereço → bairro pelo centróide
 mais próximo em `bairros_geo.csv` → se o ML prever chuva ≥ limiar e o
 `score_risco` for alto, o app envia alerta de alagamento. O modelo de chuva
-já está implementado em `src/backend/ml/` (CLI + API), mas **ainda não está
-integrado ao app**; hoje o app mostra apenas o risco histórico.
+(`src/backend/ml/`, CLI + API) está integrado ao app pela previsão em
+`/previsoes/atual` e pela API local; ver `docs/api-ml.md`.
 
 Setup: `cd src/backend/pipeline && py -m venv .venv && .venv\Scripts\activate && pip install -r requirements.txt`.
 
 ### `src/backend/ml/`: previsão de chuva (Python)
 
-- `config.py`: caminhos, fontes, versão e definição dos 7 alvos.
-- `data.py`: leitura do CSV do INMET (latin1, decimal com vírgula, UTC →
-  America/Recife) e do CSV ao vivo.
-- `features.py`: lags, acumulados, tendências, sazonalidade/ciclo diário,
-  features do Open-Meteo e construção dos alvos de 2h/3h.
-- `modeling.py`: KMeans (k por silhouette), Random Forest, validação
-  temporal com gap de 3h, holdout 2020 e escolha de limiares.
-- `train.py`: treina os alvos, compara com/sem KMeans e salva
-  `models/*.joblib` + `models/metadata.json` (ignorados pelo Git).
-- `predict.py`: CLI que lê as observações recentes e devolve JSON com
-  `monitoramento` (limiar de atenção) e `alerta` (limiar forte).
-- `collect_inmet.py`: coleta INMET A301 e features do Open-Meteo; usa
-  Open-Meteo como fallback se o INMET falhar.
-- `api.py`: FastAPI com `POST /prever`, `POST /prever/todos`, `/health` e
-  `/modelos`.
-- `docs/ml-resultados.md`: métricas do holdout 2020 e leitura dos resultados.
+Serve o **modelo final do PSI3** (Logistic Regression multinomial v1.0.0,
+congelada em `modelo_final/modelo_chuva.json`): chuva acumulada nas próximas
+3 horas em 4 classes (Sem chuva, Fraca, Moderada, Forte) e dois alertas
+(chuva forte, P(Forte) ≥ 0,28; moderada ou forte, P(Mod)+P(Forte) ≥ 0,49).
 
-O KMeans melhora os alvos de intensidade e é usado em 5 dos 7 alvos; nos
-acumulados de 10/20 mm ele não melhorou o PR-AUC. O alvo principal é
-`3h_acum_10mm`; `3h_10mm` serve como confirmação de chuva forte. No limiar de
-atenção (recall ≥ 0,80) há mais falsos positivos; no limiar forte (F1 máximo)
-há mais precisão. O app deve tratar `monitoramento` como aviso e `alerta`
-como ação.
+- `preparacao.py` e `inferencia.py`: features e previsão idênticas às do PSI3
+  (conferido na base inteira), só com numpy/pandas.
+- `schemas.py`, `servico.py`, `api.py`: entrada validada, saída estruturada e
+  endpoints de previsão, informações do modelo, alertas por bairro e dados.
+- `predict.py`: CLI com o mesmo JSON de `GET /prever/atual`.
+- `collect_inmet.py`: coleta INMET A301 (com máx./mín. da hora) e usa
+  Open-Meteo como backfill/fallback.
+- `gerar_calibracao.py`: chances calibradas que o app exibe.
+- `testar_requisicoes.py` e `tests/`: requisições de teste e casos inválidos.
+
+Documentação dos endpoints: `docs/api-ml.md`. Os arquivos do primeiro modelo
+(Random Forest + KMeans: `train.py`, `modeling.py`, `metrics.py`,
+`features.py`, `data.py` e `docs/ml-resultados.md`) ficaram como registro e
+não são mais usados pela API.
 
 ### `src/theme.ts`, logo e `metro.config.js`
 

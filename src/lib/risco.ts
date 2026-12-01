@@ -150,9 +150,9 @@ export function combinarPrevisaoERisco(
       return {
         codigo: "atencao",
         rotulo: "ATENÇÃO NAS PRÓXIMAS 3H",
-        titulo: "Chance de chuva significativa em área de risco alto",
+        titulo: "Chance de chuva moderada ou forte em área de risco alto",
         descricao:
-          "O modelo entrou em nível de atenção para as próximas 3 horas (≥10 mm) e seu bairro tem risco alto de alagamento.",
+          "O modelo entrou em nível de atenção para chuva moderada ou forte (≥2,5 mm) nas próximas 3 horas e seu bairro tem risco alto de alagamento.",
         cor: "#B45309",
         fundo: "#FFF7ED",
         borda: "#FED7AA",
@@ -163,7 +163,7 @@ export function combinarPrevisaoERisco(
       rotulo: "MONITORAMENTO (3H)",
       titulo: "Chance de chuva nas próximas 3 horas",
       descricao:
-        "O modelo aponta nível de atenção para chuva nas próximas 3 horas. Acompanhe a evolução das condições meteorológicas.",
+        "O modelo aponta nível de atenção para chuva moderada ou forte (≥2,5 mm) nas próximas 3 horas. Acompanhe a evolução do tempo.",
       cor: "#1D4ED8",
       fundo: "#EFF6FF",
       borda: "#BFDBFE",
@@ -173,9 +173,9 @@ export function combinarPrevisaoERisco(
   return {
     codigo: "sem_alerta",
     rotulo: "ESTÁVEL NAS PRÓXIMAS 3H",
-    titulo: "Sem indicativo de chuva significativa (3h)",
+    titulo: "Sem indicativo de chuva relevante (3h)",
     descricao:
-      "O modelo de machine learning não indica chuva forte ou acumulado crítico (≥10 mm) para as próximas 3 horas no Recife.",
+      "O modelo de machine learning não indica chuva moderada ou forte (≥2,5 mm) para as próximas 3 horas no Recife.",
     cor: "#15803D",
     fundo: "#F0FDF4",
     borda: "#BBF7D0",
@@ -220,17 +220,24 @@ export type ResumoChuvaEAlagamento = {
 
 /**
  * Calcula de forma enxuta para a Home:
- * 1. A probabilidade de chover nas próximas 3h e a intensidade esperada;
+ * 1. A chance de chover nas próximas 3h (calibrada) e a intensidade esperada;
  * 2. A chance agregada de alagar no bairro com base na intensidade da chuva + vulnerabilidade do bairro.
+ *
+ * A intensidade segue os dois alertas do modelo final (limiares do PSI3):
+ * chuva forte (P(Forte) >= limiarForte) e moderada ou forte
+ * (P(Moderada)+P(Forte) >= limiarModeradaOuForte). O quanto o score passou do
+ * limiar ajusta o fator dentro de cada faixa.
  */
 export function calcularResumoChuvaEAlagamento(
   previsao: {
     nivelChuva: NivelChuva;
     alerta: boolean;
     monitoramento: boolean;
-    probabilidade3hAcum10mm: number;
-    probabilidade3h10mm: number;
-    probabilidade3h5mm: number;
+    chanceChuva: number;
+    probForte: number;
+    probModeradaOuForte: number;
+    limiarForte: number;
+    limiarModeradaOuForte: number;
     chuva1hMm: number;
     chuva3hMm: number;
   } | null,
@@ -240,35 +247,34 @@ export function calcularResumoChuvaEAlagamento(
     temHistorico: boolean;
   } | null,
 ): ResumoChuvaEAlagamento {
-  const prob5mm = previsao?.probabilidade3h5mm ?? 0;
-  const prob10mmAcum = previsao?.probabilidade3hAcum10mm ?? 0;
-  const prob10mmMax = previsao?.probabilidade3h10mm ?? 0;
-  const probChuva3h = Math.max(prob5mm, prob10mmAcum, prob10mmMax);
+  const probChuva3h = previsao?.chanceChuva ?? 0;
+  const excesso = (valor: number, limiar: number) =>
+    Math.max(0, Math.min(1, (valor - limiar) / Math.max(1 - limiar, 1e-6)));
 
   let intensidadeRotulo = "Tempo estável nas próximas 3h";
   let intensidadeDescricao =
-    "Não há previsão de chuva forte nas próximas horas.";
-  let fatorIntensidade = Math.min(probChuva3h * 2.5, 0.2);
+    "Não há previsão de chuva moderada ou forte nas próximas horas.";
+  let fatorIntensidade = Math.min(probChuva3h * 0.5, 0.2);
 
   if (!previsao) {
     intensidadeRotulo = "Previsão indisponível";
     intensidadeDescricao =
       "Sem conexão com o serviço de previsão no momento.";
     fatorIntensidade = 0;
-  } else if (previsao.alerta || prob10mmMax >= 0.11 || prob10mmAcum >= 0.13) {
+  } else if (previsao.alerta) {
     intensidadeRotulo = "Previsão de chuva forte";
     intensidadeDescricao =
-      "Pancadas intensas previstas para as próximas 3 horas.";
-    fatorIntensidade = Math.max(0.8, Math.min(1, 0.65 + prob10mmAcum));
-  } else if (
-    previsao.monitoramento ||
-    prob10mmAcum >= 0.011 ||
-    prob5mm >= 0.024
-  ) {
+      "Risco de pancadas fortes (10 mm ou mais) nas próximas 3 horas.";
+    fatorIntensidade =
+      0.8 + 0.2 * excesso(previsao.probForte, previsao.limiarForte);
+  } else if (previsao.monitoramento) {
     intensidadeRotulo = "Pode chover nas próximas 3h";
     intensidadeDescricao =
       "Há condição para chuva moderada nas próximas horas.";
-    fatorIntensidade = Math.max(0.45, Math.min(0.75, 0.4 + prob10mmAcum * 2));
+    fatorIntensidade =
+      0.45 +
+      0.3 *
+        excesso(previsao.probModeradaOuForte, previsao.limiarModeradaOuForte);
   } else if (previsao.chuva1hMm > 0 || previsao.chuva3hMm > 0) {
     intensidadeRotulo = "Chuva fraca recente";
     intensidadeDescricao = `Choveu ${previsao.chuva3hMm.toFixed(1).replace(".", ",")} mm nas últimas 3h, sem sinal de pancada forte.`;

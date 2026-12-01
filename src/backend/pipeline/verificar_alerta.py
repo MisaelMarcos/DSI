@@ -230,10 +230,10 @@ def verificar_bairro(
             "nivel_chuva": previsao.get("nivel_chuva"),
             "alerta_forte": previsao.get("alerta", False),
             "monitoramento": previsao.get("monitoramento", False),
-            "probabilidade_3h_acum_10mm": previsao.get(
-                "probabilidade_3h_acum_10mm"
-            ),
-            "probabilidade_3h_10mm": previsao.get("probabilidade_3h_10mm"),
+            "probabilidades": previsao.get("probabilidades"),
+            "prob_forte": previsao.get("prob_forte"),
+            "prob_moderada_ou_forte": previsao.get("prob_moderada_ou_forte"),
+            "chances_estimadas": previsao.get("chances_estimadas"),
             "observacao": previsao.get("observacao", {}),
         },
         "alerta_combinado": decisao,

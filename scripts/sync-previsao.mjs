@@ -56,63 +56,75 @@ if (!PROJECT) {
 }
 
 const bruto = JSON.parse(readFileSync(arquivoPrevisao, "utf8"));
-const principal =
-  bruto.previsao_principal ?? bruto.previsoes?.["3h_acum_10mm"] ?? {};
-const intensidade =
-  bruto.previsao_intensidade ?? bruto.previsoes?.["3h_10mm"] ?? {};
-const moderada3h = bruto.previsoes?.["3h_5mm"] ?? {};
+if (!bruto.probabilidades || !bruto.nivel_chuva) {
+  console.error(
+    "O arquivo não está no formato do modelo final (LogisticRegression v1.0.0).\n" +
+      "Gere de novo com: python src/backend/ml/predict.py --saida src/backend/ml/outputs/previsao.json",
+  );
+  process.exit(1);
+}
+const probs = bruto.probabilidades;
+const chances = bruto.chances_estimadas ?? {};
+const alertas = bruto.alertas ?? {};
 const obs = bruto.observacao ?? {};
-
-const alertaForte = Boolean(principal.alerta || intensidade.alerta);
-const monitoramento = Boolean(
-  alertaForte ||
-    principal.monitoramento ||
-    intensidade.monitoramento ||
-    moderada3h.monitoramento,
-);
-const nivelChuva = alertaForte
-  ? "alerta"
-  : monitoramento
-    ? "monitoramento"
-    : "sem_alerta";
 
 const atualizadoEm = new Date().toISOString();
 const geradoEm = bruto.gerado_em
   ? new Date(bruto.gerado_em).toISOString()
   : atualizadoEm;
 
+const num = (v, padrao = 0) =>
+  v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : padrao;
+
 const resumo = {
   gerado_em: geradoEm,
   atualizado_em: atualizadoEm,
-  modelo_versao: String(bruto.modelo_versao ?? "1.0.0"),
-  nivel_chuva: nivelChuva,
-  alerta: alertaForte,
-  monitoramento,
+  modelo_versao: String(bruto.modelo?.versao ?? "1.0.0"),
+  nivel_chuva: String(bruto.nivel_chuva),
+  nivel_modelo: String(bruto.nivel ?? "sem_alerta"),
+  classe_mais_provavel: String(bruto.classe_mais_provavel ?? ""),
+  alerta: Boolean(alertas.chuva_forte?.ativo),
+  monitoramento: Boolean(alertas.chuva_moderada_ou_forte?.ativo),
+  mensagem: String(bruto.mensagem ?? ""),
   recomendacao: String(
     bruto.recomendacao ??
-      "Sem indicativo de chuva significativa nas próximas horas.",
+      "Sem indicativo de chuva relevante nas próximas 3 horas.",
   ),
-  probabilidade_3h_acum_10mm: Number(principal.probabilidade ?? 0),
-  limiar_atencao_3h_acum_10mm: Number(principal.limiar_probabilidade ?? 0.011),
-  limiar_forte_3h_acum_10mm: Number(principal.limiar_forte ?? 0.128),
-  probabilidade_3h_10mm: Number(intensidade.probabilidade ?? 0),
-  probabilidade_3h_5mm: Number(moderada3h.probabilidade ?? 0),
-  chuva_1h_mm: Number(obs.chuva_1h_mm ?? 0),
-  chuva_3h_mm: Number(obs.chuva_3h_mm ?? 0),
+  prob_sem_chuva: num(probs.sem_chuva),
+  prob_fraca: num(probs.fraca),
+  prob_moderada: num(probs.moderada),
+  prob_forte: num(probs.forte),
+  prob_chuva: num(bruto.prob_chuva),
+  prob_moderada_ou_forte: num(bruto.prob_moderada_ou_forte),
+  limiar_forte: num(alertas.chuva_forte?.limiar, 0.28),
+  limiar_moderada_ou_forte: num(alertas.chuva_moderada_ou_forte?.limiar, 0.49),
+  // -1 = calibração indisponível (o app cai para as probabilidades do modelo)
+  chance_chuva: num(chances.chuva, -1),
+  chance_moderada_ou_forte: num(chances.moderada_ou_forte, -1),
+  chance_forte: num(chances.forte, -1),
+  chuva_1h_mm: num(obs.chuva_1h_mm),
+  chuva_3h_mm: num(obs.chuva_3h_mm),
   observacao_utc: String(obs.datetime_utc ?? ""),
   observacao_local: String(obs.datetime_local ?? ""),
   fonte_observacao: String(obs.fonte ?? "INMET A301"),
 };
 
+const pct = (v) => `${(v * 100).toFixed(1)}%`;
+
 console.log(`Projeto: ${PROJECT}`);
 console.log(`Destino: /previsoes/atual`);
-console.log(`Nível de chuva (3h): ${resumo.nivel_chuva}`);
+console.log(`Nível de chuva (3h): ${resumo.nivel_chuva} (${resumo.nivel_modelo})`);
 console.log(
-  `Probabilidade 3h_acum_10mm: ${(resumo.probabilidade_3h_acum_10mm * 100).toFixed(1)}% (atenção >= ${(resumo.limiar_atencao_3h_acum_10mm * 100).toFixed(1)}%, forte >= ${(resumo.limiar_forte_3h_acum_10mm * 100).toFixed(1)}%)`,
+  `Probabilidades do modelo: sem chuva ${pct(resumo.prob_sem_chuva)} | fraca ${pct(resumo.prob_fraca)} | moderada ${pct(resumo.prob_moderada)} | forte ${pct(resumo.prob_forte)}`,
 );
 console.log(
-  `Probabilidade 3h_10mm: ${(resumo.probabilidade_3h_10mm * 100).toFixed(1)}%`,
+  `Alertas: forte ${resumo.alerta ? "ATIVO" : "-"} (P ${pct(resumo.prob_forte)} >= ${pct(resumo.limiar_forte)}) | moderada/forte ${resumo.monitoramento ? "ATIVO" : "-"} (P ${pct(resumo.prob_moderada_ou_forte)} >= ${pct(resumo.limiar_moderada_ou_forte)})`,
 );
+if (resumo.chance_chuva >= 0) {
+  console.log(
+    `Chance estimada (calibrada): chuva ${pct(resumo.chance_chuva)} | moderada/forte ${pct(resumo.chance_moderada_ou_forte)} | forte ${pct(resumo.chance_forte)}`,
+  );
+}
 console.log(
   `Observação (${resumo.fonte_observacao}): 1h=${resumo.chuva_1h_mm} mm | 3h=${resumo.chuva_3h_mm} mm | ${resumo.observacao_local}`,
 );
@@ -185,28 +197,23 @@ async function obterAccessToken() {
 const fields = {
   gerado_em: { timestampValue: resumo.gerado_em },
   atualizado_em: { timestampValue: resumo.atualizado_em },
-  modelo_versao: { stringValue: resumo.modelo_versao },
-  nivel_chuva: { stringValue: resumo.nivel_chuva },
-  alerta: { booleanValue: resumo.alerta },
-  monitoramento: { booleanValue: resumo.monitoramento },
-  recomendacao: { stringValue: resumo.recomendacao },
-  probabilidade_3h_acum_10mm: {
-    doubleValue: resumo.probabilidade_3h_acum_10mm,
-  },
-  limiar_atencao_3h_acum_10mm: {
-    doubleValue: resumo.limiar_atencao_3h_acum_10mm,
-  },
-  limiar_forte_3h_acum_10mm: {
-    doubleValue: resumo.limiar_forte_3h_acum_10mm,
-  },
-  probabilidade_3h_10mm: { doubleValue: resumo.probabilidade_3h_10mm },
-  probabilidade_3h_5mm: { doubleValue: resumo.probabilidade_3h_5mm },
-  chuva_1h_mm: { doubleValue: resumo.chuva_1h_mm },
-  chuva_3h_mm: { doubleValue: resumo.chuva_3h_mm },
-  observacao_utc: { stringValue: resumo.observacao_utc },
-  observacao_local: { stringValue: resumo.observacao_local },
-  fonte_observacao: { stringValue: resumo.fonte_observacao },
 };
+for (const [chave, valor] of Object.entries(resumo)) {
+  if (chave in fields) continue;
+  if (typeof valor === "boolean") fields[chave] = { booleanValue: valor };
+  else if (typeof valor === "number") fields[chave] = { doubleValue: valor };
+  else fields[chave] = { stringValue: valor };
+}
+
+// Campos do modelo antigo (Random Forest): entram na máscara sem valor para
+// serem apagados do documento e não confundirem o app.
+const CAMPOS_ANTIGOS = [
+  "probabilidade_3h_acum_10mm",
+  "limiar_atencao_3h_acum_10mm",
+  "limiar_forte_3h_acum_10mm",
+  "probabilidade_3h_10mm",
+  "probabilidade_3h_5mm",
+];
 
 const token = await obterAccessToken();
 const FS_DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents`;
@@ -224,7 +231,7 @@ const resposta = await fetch(`${FS_DOCS}:commit`, {
           name: `projects/${PROJECT}/databases/(default)/documents/previsoes/atual`,
           fields,
         },
-        updateMask: { fieldPaths: Object.keys(fields) },
+        updateMask: { fieldPaths: [...Object.keys(fields), ...CAMPOS_ANTIGOS] },
       },
     ],
   }),

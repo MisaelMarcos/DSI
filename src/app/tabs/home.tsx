@@ -158,9 +158,9 @@ export default function Home() {
           {previsao && (
             <View style={styles.gradeMetricas}>
               <View style={styles.metricaColuna}>
-                <Text style={styles.metricaTitulo}>Chuva moderada</Text>
+                <Text style={styles.metricaTitulo}>Moderada ou forte</Text>
                 <Text style={styles.metricaValor}>
-                  {formatarProbabilidade(previsao.probabilidade3h5mm)}
+                  {formatarProbabilidade(previsao.chanceModeradaOuForte)}
                 </Text>
               </View>
 
@@ -169,7 +169,7 @@ export default function Home() {
               <View style={styles.metricaColuna}>
                 <Text style={styles.metricaTitulo}>Chuva forte</Text>
                 <Text style={styles.metricaValor}>
-                  {formatarProbabilidade(previsao.probabilidade3hAcum10mm)}
+                  {formatarProbabilidade(previsao.chanceForte)}
                 </Text>
               </View>
 
