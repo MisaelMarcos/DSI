@@ -1,4 +1,47 @@
-# Previsão de chuva — Recife (INMET A301 + Open-Meteo)
+# Previsão de chuva — Recife (modelo final do PSI3)
+
+Este módulo serve o **modelo final do PSI3**: Logistic Regression multinomial
+(v1.0.0) que prevê a chuva acumulada nas próximas 3 horas em 4 classes (Sem
+chuva, Fraca, Moderada, Forte) e dispara dois alertas (chuva forte ≥ 10 mm,
+limiar 0,28; moderada ou forte ≥ 2,5 mm, limiar 0,49).
+
+**Documentação completa da API, entradas, saídas e testes: [`docs/api-ml.md`](../../../docs/api-ml.md).**
+
+```powershell
+cd src/backend/ml
+py -m venv .venv
+.venv\Scripts\pip.exe install -r requirements.txt
+.venv\Scripts\python.exe collect_inmet.py                  # 48 h de observações (INMET + Open-Meteo)
+.venv\Scripts\python.exe predict.py --saida outputs\previsao.json
+.venv\Scripts\python.exe -m uvicorn api:app --host 0.0.0.0 --port 8000
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe testar_requisicoes.py              # com a API no ar
+```
+
+| Arquivo | Papel |
+|---|---|
+| `modelo_final/modelo_chuva.json` | Modelo congelado do PSI3 (coeficientes, scaler, limiares, `sha256`) |
+| `modelo_final/calibracao.json` | Chance observada por score (validação 2020); gerado por `gerar_calibracao.py` |
+| `modelo_final/features_do_modelo.md` | As 33 features e o peso de cada uma |
+| `preparacao.py` | Tratamento das observações e cálculo das 33 features (porte do PSI3) |
+| `inferencia.py` | Carrega o modelo, confere o hash, calcula probabilidades e alertas |
+| `schemas.py` | Validação das entradas e formato das saídas (pydantic) |
+| `servico.py` | Regras dos endpoints (previsão ao vivo, simulação, alertas por bairro, dados) |
+| `api.py` | FastAPI |
+| `predict.py` | Previsão por linha de comando (mesmo JSON de `GET /prever/atual`) |
+| `collect_inmet.py` | Coletor INMET A301 + Open-Meteo (agora grava máx./mín. da hora) |
+| `testar_requisicoes.py` | 20 requisições de teste contra a API no ar |
+
+---
+
+# Legado: modelos Random Forest (antes da integração do PSI3)
+
+As seções abaixo descrevem o primeiro modelo do app (`train.py`,
+`modeling.py`, `metrics.py`, `features.py`, `data.py`). Esses arquivos
+continuam no repositório como registro, mas **a API e o `predict.py` não os
+usam mais**.
+
+## Previsão de chuva — Recife (INMET A301 + Open-Meteo) — versão antiga
 
 MVP de previsão de chuva com 2–3 horas de antecedência para Recife/PE.
 O alvo de chuva vem do INMET A301; o Open-Meteo entra como fonte de features

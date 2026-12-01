@@ -32,7 +32,20 @@ from config import (
     TIMEZONE,
 )
 
-JANELA_MINIMA_H = 24
+JANELA_MINIMA_H = 25  # o modelo final precisa de t-24 h ate t
+
+# Maximo/minimo da hora anterior (alimentam as amplitudes amp_* do modelo).
+CAMPOS_EXTREMOS_INMET = {
+    "pressao_max_mb": "PRE_MAX",
+    "pressao_min_mb": "PRE_MIN",
+    "temp_max_c": "TEM_MAX",
+    "temp_min_c": "TEM_MIN",
+    "orvalho_max_c": "PTO_MAX",
+    "orvalho_min_c": "PTO_MIN",
+    "umid_max_pct": "UMD_MAX",
+    "umid_min_pct": "UMD_MIN",
+}
+COLUNAS_EXTREMOS = list(CAMPOS_EXTREMOS_INMET)
 
 COLUNAS_OM = [
     "om_temp",
@@ -58,6 +71,7 @@ COLUNAS_LIVE = [
     "temp_c",
     "temp_orvalho_c",
     "umid_pct",
+    *COLUNAS_EXTREMOS,
     "vento_vel_ms",
     "vento_dir_gr",
     "vento_rajada_ms",
@@ -67,7 +81,7 @@ COLUNAS_LIVE = [
 ]
 
 
-def _float(valor, padrao: float = 0.0) -> float:
+def _float(valor, padrao: float | None = 0.0) -> float | None:
     try:
         if valor is None or str(valor).strip() in {"", "-", "--", "-9999"}:
             return padrao
@@ -105,18 +119,27 @@ def _parse_item_inmet(dados: dict, estacao_padrao: str = "") -> dict | None:
     if not tem_leitura:
         return None
 
-    return {
+    return _registro_inmet(dados, dt)
+
+
+def _registro_inmet(dados: dict, dt: pd.Timestamp) -> dict:
+    """Converte um item do INMET. Sensor sem leitura vira None (e nao 0), para o
+    tratamento do modelo (forward-fill) funcionar; 0 hPa ou 0 % seriam lidos como reais."""
+    registro = {
         "datetime": dt.isoformat(),
-        "precip_mm": _float(dados.get("CHUVA"), 0.0),
-        "pressao_mb": _float(dados.get("PRE_INS"), 0.0),
-        "temp_c": _float(dados.get("TEM_INS"), 0.0),
-        "temp_orvalho_c": _float(dados.get("PTO_INS"), 0.0),
-        "umid_pct": _float(dados.get("UMD_INS"), 0.0),
+        "precip_mm": _float(dados.get("CHUVA"), None),
+        "pressao_mb": _float(dados.get("PRE_INS"), None),
+        "temp_c": _float(dados.get("TEM_INS"), None),
+        "temp_orvalho_c": _float(dados.get("PTO_INS"), None),
+        "umid_pct": _float(dados.get("UMD_INS"), None),
         "vento_vel_ms": _float(dados.get("VEN_VEL"), 0.0),
         "vento_dir_gr": _float(dados.get("VEN_DIR"), 0.0),
         "vento_rajada_ms": _float(dados.get("VEN_RAJ"), 0.0),
         "fonte": "INMET A301",
     }
+    for coluna, chave in CAMPOS_EXTREMOS_INMET.items():
+        registro[coluna] = _float(dados.get(chave), None)
+    return registro
 
 
 def buscar_inmet_serie(timeout: int = 30) -> list[dict]:
@@ -151,20 +174,7 @@ def buscar_inmet_serie(timeout: int = 30) -> list[dict]:
         if not isinstance(ultimo, dict):
             raise ValueError("Formato inesperado da resposta do INMET.")
         dt = _datetime_utc(ultimo.get("DT_MEDICAO", ""), ultimo.get("HR_MEDICAO", ""))
-        registros.append(
-            {
-                "datetime": dt.isoformat(),
-                "precip_mm": _float(ultimo.get("CHUVA"), 0.0),
-                "pressao_mb": _float(ultimo.get("PRE_INS"), 0.0),
-                "temp_c": _float(ultimo.get("TEM_INS"), 0.0),
-                "temp_orvalho_c": _float(ultimo.get("PTO_INS"), 0.0),
-                "umid_pct": _float(ultimo.get("UMD_INS"), 0.0),
-                "vento_vel_ms": _float(ultimo.get("VEN_VEL"), 0.0),
-                "vento_dir_gr": _float(ultimo.get("VEN_DIR"), 0.0),
-                "vento_rajada_ms": _float(ultimo.get("VEN_RAJ"), 0.0),
-                "fonte": "INMET A301",
-            }
-        )
+        registros.append(_registro_inmet(ultimo, dt))
     return registros
 
 
@@ -330,6 +340,32 @@ def _contar_linhas_existentes(caminho: Path) -> int:
         return 0
 
 
+def _horas_seguidas_no_fim(caminho: Path) -> int:
+    """Quantas horas seguidas (sem lacuna) existem ate a ultima linha do CSV.
+
+    O modelo exige 25 horas seguidas; contar so as linhas (como antes) deixava
+    passar buffers com buracos, que travam a previsao.
+    """
+    if not caminho.exists() or caminho.stat().st_size == 0:
+        return 0
+    try:
+        tempos = pd.to_datetime(
+            pd.read_csv(caminho, usecols=["datetime"], dtype=str)["datetime"],
+            errors="coerce",
+            utc=True,
+        ).dropna().drop_duplicates().sort_values()
+    except Exception:  # noqa: BLE001
+        return 0
+    if tempos.empty:
+        return 0
+    seguidas = 1
+    for anterior, atual in zip(tempos.iloc[-2::-1], tempos.iloc[::-1]):
+        if atual - anterior != pd.Timedelta(hours=1):
+            break
+        seguidas += 1
+    return seguidas
+
+
 def salvar_observacoes(
     registros: list[dict],
     caminho: str | Path = LIVE_CSV,
@@ -346,8 +382,10 @@ def salvar_observacoes(
     else:
         df = novo
 
-    df["datetime"] = pd.to_datetime(df["datetime"], errors="coerce", utc=True)
-    df = df.dropna(subset=["datetime"]).sort_values("datetime")
+    # Hora cheia: o "current" do Open-Meteo vem em passos de 15 min (ex.: 13:45)
+    # e o modelo final exige 25 horas cheias seguidas.
+    df["datetime"] = pd.to_datetime(df["datetime"], errors="coerce", utc=True).dt.floor("h")
+    df = df.dropna(subset=["datetime"]).sort_values("datetime", kind="stable")
     df = df.drop_duplicates("datetime", keep="last")
     df["datetime"] = df["datetime"].dt.strftime("%Y-%m-%dT%H:%M:%S%z")
     df.to_csv(caminho, index=False, encoding="utf-8")
@@ -408,7 +446,7 @@ def coletar_uma_vez(
     garantir_janela: bool = True,
 ) -> dict:
     caminho = Path(caminho)
-    if garantir_janela and _contar_linhas_existentes(caminho) < JANELA_MINIMA_H:
+    if garantir_janela and _horas_seguidas_no_fim(caminho) < JANELA_MINIMA_H:
         preencher_janela_minima(caminho)
 
     open_meteo = None
