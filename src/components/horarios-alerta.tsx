@@ -571,7 +571,7 @@ export function HorariosAlerta() {
         animationType="none"
         transparent
         statusBarTranslucent
-        onRequestClose={() => (editor?.salvando ? null : setEditor(null))}
+        onRequestClose={() => {if (!editor?.salvando) setEditor(null);}}
       >
         <KeyboardAvoidingView
           style={styles.modalRaiz}
