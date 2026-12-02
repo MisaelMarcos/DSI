@@ -1,15 +1,19 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 
@@ -26,6 +30,15 @@ import {
   type JanelaAlerta,
   type TipoJanela,
 } from "@/lib/janelas-alerta";
+
+const DURACAO_ENTRADA_MS = 280;
+const DURACAO_SAIDA_MS = 200;
+const USAR_DRIVER_NATIVO = Platform.OS !== "web";
+const MODO_MOBILE = Platform.OS !== "web";
+
+const LARGURA_ACAO_EXCLUIR = 88;
+const LIMIAR_ABERTURA_ARRASTE = 44;
+const LIMIAR_EXCLUSAO_ARRASTE = 128;
 
 const ICONES: Record<TipoJanela, keyof typeof Ionicons.glyphMap> = {
   madrugada: "moon-outline",
@@ -44,13 +57,278 @@ type Editor = {
   salvando: boolean;
 };
 
+type PropsLinhaMobile = {
+  janela: JanelaAlerta;
+  larguraTela: number;
+  aberta: boolean;
+  aoAlterarAberta: (id: string | null) => void;
+  aoAlternarAtivo: (id: string, ativo: boolean) => void;
+  aoEditar: (janela: JanelaAlerta) => void;
+  aoExcluir: (id: string) => Promise<boolean>;
+};
+
+function LinhaHorarioMobile({
+  janela,
+  larguraTela,
+  aberta,
+  aoAlterarAberta,
+  aoAlternarAtivo,
+  aoEditar,
+  aoExcluir,
+}: PropsLinhaMobile) {
+  const [excluindo, setExcluindo] = useState(false);
+  const deslocamentoX = useRef(new Animated.Value(0)).current;
+  const deslocamentoBase = useRef(0);
+  const abertaRef = useRef(aberta);
+
+  const larguraTelaRef = useRef(larguraTela);
+  const excluindoRef = useRef(excluindo);
+  const aoAlterarAbertaRef = useRef(aoAlterarAberta);
+  const aoExcluirRef = useRef(aoExcluir);
+  const janelaIdRef = useRef(janela.id);
+
+  larguraTelaRef.current = larguraTela;
+  excluindoRef.current = excluindo;
+  aoAlterarAbertaRef.current = aoAlterarAberta;
+  aoExcluirRef.current = aoExcluir;
+  janelaIdRef.current = janela.id;
+
+  function animarPara(destino: number, aoConcluir?: () => void) {
+    Animated.spring(deslocamentoX, {
+      toValue: destino,
+      bounciness: 0,
+      speed: 22,
+      useNativeDriver: USAR_DRIVER_NATIVO,
+    }).start(({ finished }) => {
+      if (finished) aoConcluir?.();
+    });
+  }
+
+  function fecharAcao() {
+    abertaRef.current = false;
+    aoAlterarAbertaRef.current(null);
+    animarPara(0);
+  }
+
+  function abrirAcao() {
+    abertaRef.current = true;
+    aoAlterarAbertaRef.current(janelaIdRef.current);
+    animarPara(-LARGURA_ACAO_EXCLUIR);
+  }
+
+  async function executarExclusao() {
+    if (excluindoRef.current) return;
+    setExcluindo(true);
+    abertaRef.current = false;
+    aoAlterarAbertaRef.current(null);
+
+    Animated.timing(deslocamentoX, {
+      toValue: -larguraTelaRef.current,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: USAR_DRIVER_NATIVO,
+    }).start(async ({ finished }) => {
+      if (!finished) return;
+      const ok = await aoExcluirRef.current(janelaIdRef.current);
+      if (!ok) {
+        setExcluindo(false);
+        animarPara(0);
+      }
+    });
+  }
+
+  useEffect(() => {
+    if (!aberta && abertaRef.current) {
+      abertaRef.current = false;
+      animarPara(0);
+    }
+  }, [aberta]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, { dx, dy }) => {
+        if (excluindoRef.current) return false;
+        const ehHorizontal =
+          Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2;
+        if (!ehHorizontal) return false;
+        return abertaRef.current ? true : dx < 0;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        deslocamentoBase.current = abertaRef.current
+          ? -LARGURA_ACAO_EXCLUIR
+          : 0;
+        deslocamentoX.stopAnimation();
+      },
+      onPanResponderMove: (_, { dx }) => {
+        const limite = Math.max(larguraTelaRef.current * 0.65, 220);
+        const proximoX = Math.min(
+          0,
+          Math.max(-limite, deslocamentoBase.current + dx),
+        );
+        deslocamentoX.setValue(proximoX);
+      },
+      onPanResponderRelease: (_, { dx, vx }) => {
+        const posicaoFinal = Math.min(0, deslocamentoBase.current + dx);
+        const arrasteRapidoParaEsquerda = vx < -0.75 && dx < -55;
+
+        if (
+          posicaoFinal <= -LIMIAR_EXCLUSAO_ARRASTE ||
+          arrasteRapidoParaEsquerda
+        ) {
+          void executarExclusao();
+          return;
+        }
+
+        if (posicaoFinal <= -LIMIAR_ABERTURA_ARRASTE) {
+          abrirAcao();
+          return;
+        }
+
+        fecharAcao();
+      },
+      onPanResponderTerminate: () => {
+        if (abertaRef.current) {
+          abrirAcao();
+        } else {
+          fecharAcao();
+        }
+      },
+    }),
+  ).current;
+
+  function aoTocarLinha() {
+    if (excluindo) return;
+    if (abertaRef.current) {
+      fecharAcao();
+      return;
+    }
+    aoEditar(janela);
+  }
+
+  return (
+    <View style={styles.linhaDeslizavel}>
+      <View style={styles.fundoExcluir}>
+        <Pressable
+          disabled={excluindo}
+          onPress={executarExclusao}
+          style={styles.botaoExcluirArraste}
+          accessibilityRole="button"
+          accessibilityLabel={`Excluir ${INFO_TIPOS[janela.tipo].rotulo}`}
+        >
+          <Ionicons name="trash-outline" size={20} color="#FFFFFF" />
+          <Text style={styles.textoExcluirArraste}>Excluir</Text>
+        </Pressable>
+      </View>
+
+      <Animated.View
+        {...panResponder.panHandlers}
+        style={[
+          styles.linha,
+          { transform: [{ translateX: deslocamentoX }] },
+        ]}
+      >
+        <Pressable
+          onPress={aoTocarLinha}
+          style={({ pressed }) => [
+            styles.linhaConteudo,
+            pressed && styles.pressionado,
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={`Editar ${INFO_TIPOS[janela.tipo].rotulo}`}
+          accessibilityHint="Toque para editar ou arraste para a esquerda para excluir"
+        >
+          <View
+            style={[
+              styles.icone,
+              !janela.ativo && styles.iconeInativo,
+            ]}
+          >
+            <Ionicons
+              name={ICONES[janela.tipo]}
+              size={20}
+              color={janela.ativo ? "#2563EB" : "#94A3B8"}
+            />
+          </View>
+
+          <View style={styles.textos}>
+            <Text
+              style={[
+                styles.rotulo,
+                !janela.ativo && styles.rotuloInativo,
+              ]}
+            >
+              {INFO_TIPOS[janela.tipo].rotulo}
+            </Text>
+            <Text style={styles.faixa}>{descreverJanela(janela)}</Text>
+          </View>
+        </Pressable>
+
+        <Switch
+          value={janela.ativo}
+          onValueChange={(valor) => aoAlternarAtivo(janela.id, valor)}
+          trackColor={{ false: "#CBD5E1", true: "#93C5FD" }}
+          thumbColor={janela.ativo ? "#2563EB" : "#FFFFFF"}
+        />
+      </Animated.View>
+    </View>
+  );
+}
+
 export function HorariosAlerta() {
   const { janelas, carregando, criar, atualizar, remover, alternar } =
     useJanelasAlerta();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
+  const [linhaDeslizadaId, setLinhaDeslizadaId] = useState<string | null>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
 
+  const visivel = editor !== null;
+  const { height: alturaTela, width: larguraTela } = useWindowDimensions();
+
+  const [montado, setMontado] = useState(visivel);
+  const [editorExibido, setEditorExibido] = useState<Editor | null>(editor);
+  const progresso = useRef(new Animated.Value(visivel ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (editor) {
+      setEditorExibido(editor);
+      setMontado(true);
+    }
+  }, [editor]);
+
+  useEffect(() => {
+    if (!montado) return;
+
+    if (visivel) {
+      Animated.timing(progresso, {
+        toValue: 1,
+        duration: DURACAO_ENTRADA_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: USAR_DRIVER_NATIVO,
+      }).start();
+    } else {
+      Animated.timing(progresso, {
+        toValue: 0,
+        duration: DURACAO_SAIDA_MS,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: USAR_DRIVER_NATIVO,
+      }).start(({ finished }) => {
+        if (finished) {
+          setMontado(false);
+          setEditorExibido(null);
+        }
+      });
+    }
+  }, [visivel, montado, progresso]);
+
+  const deslocamentoFolha = progresso.interpolate({
+    inputRange: [0, 1],
+    outputRange: [alturaTela, 0],
+  });
+
+  const editorAtual = editor ?? editorExibido;
   const limiteAtingido = janelas.length >= LIMITE_JANELAS;
 
   function tipoJaUsado(tipo: TipoJanela, idAtual: string | null): boolean {
@@ -64,6 +342,7 @@ export function HorariosAlerta() {
     const tipo =
       ORDEM_TIPOS.find((t) => !tipoJaUsado(t, null)) ?? "customizado";
     setErroLista(null);
+    setLinhaDeslizadaId(null);
     setEditor({
       idEdicao: null,
       tipo,
@@ -77,6 +356,7 @@ export function HorariosAlerta() {
   function abrirEdicao(janela: JanelaAlerta) {
     setErroLista(null);
     setConfirmandoId(null);
+    setLinhaDeslizadaId(null);
     setEditor({
       idEdicao: janela.id,
       tipo: janela.tipo,
@@ -126,10 +406,11 @@ export function HorariosAlerta() {
     setErroLista(resultado.ok ? null : resultado.erro);
   }
 
-  async function excluir(id: string) {
+  async function excluir(id: string): Promise<boolean> {
     const resultado = await remover(id);
     setConfirmandoId(null);
     setErroLista(resultado.ok ? null : resultado.erro);
+    return resultado.ok;
   }
 
   return (
@@ -187,109 +468,133 @@ export function HorariosAlerta() {
             <View key={janela.id}>
               {indice > 0 ? <View style={styles.divisor} /> : null}
 
-              <View style={styles.linha}>
-                <View
-                  style={[
-                    styles.icone,
-                    !janela.ativo && styles.iconeInativo,
-                  ]}
-                >
-                  <Ionicons
-                    name={ICONES[janela.tipo]}
-                    size={20}
-                    color={janela.ativo ? "#2563EB" : "#94A3B8"}
-                  />
-                </View>
-
-                <View style={styles.textos}>
-                  <Text
-                    style={[
-                      styles.rotulo,
-                      !janela.ativo && styles.rotuloInativo,
-                    ]}
-                  >
-                    {INFO_TIPOS[janela.tipo].rotulo}
-                  </Text>
-                  <Text style={styles.faixa}>{descreverJanela(janela)}</Text>
-                </View>
-
-                <Switch
-                  value={janela.ativo}
-                  onValueChange={(valor) => alterarAtivo(janela.id, valor)}
-                  trackColor={{ false: "#CBD5E1", true: "#93C5FD" }}
-                  thumbColor={janela.ativo ? "#2563EB" : "#FFFFFF"}
+              {MODO_MOBILE ? (
+                <LinhaHorarioMobile
+                  janela={janela}
+                  larguraTela={larguraTela}
+                  aberta={linhaDeslizadaId === janela.id}
+                  aoAlterarAberta={setLinhaDeslizadaId}
+                  aoAlternarAtivo={alterarAtivo}
+                  aoEditar={abrirEdicao}
+                  aoExcluir={excluir}
                 />
-
-                <Pressable
-                  onPress={() => abrirEdicao(janela)}
-                  hitSlop={8}
-                  style={styles.acao}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Editar ${INFO_TIPOS[janela.tipo].rotulo}`}
-                >
-                  <Ionicons name="create-outline" size={20} color="#475569" />
-                </Pressable>
-
-                <Pressable
-                  onPress={() => setConfirmandoId(janela.id)}
-                  hitSlop={8}
-                  style={styles.acao}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Excluir ${INFO_TIPOS[janela.tipo].rotulo}`}
-                >
-                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
-                </Pressable>
-              </View>
-
-              {confirmandoId === janela.id ? (
-                <View style={styles.confirmacao}>
-                  <Text style={styles.confirmacaoTexto}>
-                    Excluir este horário?
-                  </Text>
-                  <View style={styles.confirmacaoBotoes}>
-                    <Pressable
-                      onPress={() => setConfirmandoId(null)}
-                      style={styles.confirmacaoCancelar}
+              ) : (
+                <>
+                  <View style={styles.linha}>
+                    <View
+                      style={[
+                        styles.icone,
+                        !janela.ativo && styles.iconeInativo,
+                      ]}
                     >
-                      <Text style={styles.confirmacaoCancelarTexto}>
-                        Cancelar
+                      <Ionicons
+                        name={ICONES[janela.tipo]}
+                        size={20}
+                        color={janela.ativo ? "#2563EB" : "#94A3B8"}
+                      />
+                    </View>
+
+                    <View style={styles.textos}>
+                      <Text
+                        style={[
+                          styles.rotulo,
+                          !janela.ativo && styles.rotuloInativo,
+                        ]}
+                      >
+                        {INFO_TIPOS[janela.tipo].rotulo}
                       </Text>
+                      <Text style={styles.faixa}>{descreverJanela(janela)}</Text>
+                    </View>
+
+                    <Switch
+                      value={janela.ativo}
+                      onValueChange={(valor) => alterarAtivo(janela.id, valor)}
+                      trackColor={{ false: "#CBD5E1", true: "#93C5FD" }}
+                      thumbColor={janela.ativo ? "#2563EB" : "#FFFFFF"}
+                    />
+
+                    <Pressable
+                      onPress={() => abrirEdicao(janela)}
+                      hitSlop={8}
+                      style={styles.acao}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Editar ${INFO_TIPOS[janela.tipo].rotulo}`}
+                    >
+                      <Ionicons name="create-outline" size={20} color="#475569" />
                     </Pressable>
+
                     <Pressable
-                      onPress={() => excluir(janela.id)}
-                      style={styles.confirmacaoExcluir}
+                      onPress={() => setConfirmandoId(janela.id)}
+                      hitSlop={8}
+                      style={styles.acao}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Excluir ${INFO_TIPOS[janela.tipo].rotulo}`}
                     >
-                      <Text style={styles.confirmacaoExcluirTexto}>
-                        Excluir
-                      </Text>
+                      <Ionicons name="trash-outline" size={20} color="#DC2626" />
                     </Pressable>
                   </View>
-                </View>
-              ) : null}
+
+                  {confirmandoId === janela.id ? (
+                    <View style={styles.confirmacao}>
+                      <Text style={styles.confirmacaoTexto}>
+                        Excluir este horário?
+                      </Text>
+                      <View style={styles.confirmacaoBotoes}>
+                        <Pressable
+                          onPress={() => setConfirmandoId(null)}
+                          style={styles.confirmacaoCancelar}
+                        >
+                          <Text style={styles.confirmacaoCancelarTexto}>
+                            Cancelar
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => excluir(janela.id)}
+                          style={styles.confirmacaoExcluir}
+                        >
+                          <Text style={styles.confirmacaoExcluirTexto}>
+                            Excluir
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ) : null}
+                </>
+              )}
             </View>
           ))}
         </View>
       )}
 
       <Modal
-        visible={editor !== null}
+        visible={montado}
+        animationType="none"
         transparent
-        animationType="slide"
-        onRequestClose={() => setEditor(null)}
+        statusBarTranslucent
+        onRequestClose={() => (editor?.salvando ? null : setEditor(null))}
       >
         <KeyboardAvoidingView
           style={styles.modalRaiz}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.modalEscurecimento, { opacity: progresso }]}
+          />
           <Pressable
-            style={styles.modalFundo}
+            style={styles.modalAreaFechar}
             onPress={() => (editor?.salvando ? null : setEditor(null))}
           />
 
-          {editor ? (
-            <View style={styles.modalFolha}>
+          {editorAtual ? (
+            <Animated.View
+              style={[
+                styles.modalFolha,
+                { transform: [{ translateY: deslocamentoFolha }] },
+              ]}
+            >
               <Text style={styles.modalTitulo}>
-                {editor.idEdicao ? "Editar horário" : "Novo horário"}
+                {editorAtual.idEdicao ? "Editar horário" : "Novo horário"}
               </Text>
 
               <ScrollView
@@ -298,12 +603,12 @@ export function HorariosAlerta() {
               >
                 <View style={styles.chips}>
                   {ORDEM_TIPOS.map((tipo) => {
-                    const selecionado = editor.tipo === tipo;
-                    const usado = tipoJaUsado(tipo, editor.idEdicao);
+                    const selecionado = editorAtual.tipo === tipo;
+                    const usado = tipoJaUsado(tipo, editorAtual.idEdicao);
                     return (
                       <Pressable
                         key={tipo}
-                        disabled={usado || editor.salvando}
+                        disabled={usado || editorAtual.salvando}
                         onPress={() => escolherTipo(tipo)}
                         style={[
                           styles.chip,
@@ -329,43 +634,51 @@ export function HorariosAlerta() {
                   })}
                 </View>
 
-                {editor.tipo === "customizado" ? (
+                {editorAtual.tipo === "customizado" ? (
                   <View style={styles.camposHorario}>
                     <View style={styles.campo}>
                       <Text style={styles.campoRotulo}>Início</Text>
                       <Input
-                        value={editor.inicio}
+                        value={editorAtual.inicio}
                         onChangeText={(texto) =>
-                          setEditor({
-                            ...editor,
-                            inicio: mascararHorario(texto),
-                            erro: null,
-                          })
+                          setEditor((atual) =>
+                            atual
+                              ? {
+                                  ...atual,
+                                  inicio: mascararHorario(texto),
+                                  erro: null,
+                                }
+                              : atual,
+                          )
                         }
                         placeholder="HH:MM"
                         keyboardType="number-pad"
                         maxLength={5}
-                        editable={!editor.salvando}
-                        error={Boolean(editor.erro)}
+                        editable={!editorAtual.salvando}
+                        error={Boolean(editorAtual.erro)}
                       />
                     </View>
 
                     <View style={styles.campo}>
                       <Text style={styles.campoRotulo}>Fim</Text>
                       <Input
-                        value={editor.fim}
+                        value={editorAtual.fim}
                         onChangeText={(texto) =>
-                          setEditor({
-                            ...editor,
-                            fim: mascararHorario(texto),
-                            erro: null,
-                          })
+                          setEditor((atual) =>
+                            atual
+                              ? {
+                                  ...atual,
+                                  fim: mascararHorario(texto),
+                                  erro: null,
+                                }
+                              : atual,
+                          )
                         }
                         placeholder="HH:MM"
                         keyboardType="number-pad"
                         maxLength={5}
-                        editable={!editor.salvando}
-                        error={Boolean(editor.erro)}
+                        editable={!editorAtual.salvando}
+                        error={Boolean(editorAtual.erro)}
                       />
                     </View>
                   </View>
@@ -373,32 +686,32 @@ export function HorariosAlerta() {
                   <View style={styles.previa}>
                     <Ionicons name="time-outline" size={18} color="#2563EB" />
                     <Text style={styles.previaTexto}>
-                      {descreverJanela(editor)}
+                      {descreverJanela(editorAtual)}
                     </Text>
                   </View>
                 )}
 
-                {editor.erro ? (
+                {editorAtual.erro ? (
                   <View style={styles.mensagem}>
-                    <MensagemInline tipo="erro" texto={editor.erro} />
+                    <MensagemInline tipo="erro" texto={editorAtual.erro} />
                   </View>
                 ) : null}
 
                 <View style={styles.modalBotoes}>
                   <Button
                     label="Salvar"
-                    loading={editor.salvando}
+                    loading={editorAtual.salvando}
                     onPress={salvarEditor}
                   />
                   <Button
                     label="Cancelar"
                     variant="white"
-                    disabled={editor.salvando}
+                    disabled={editorAtual.salvando}
                     onPress={() => setEditor(null)}
                   />
                 </View>
               </ScrollView>
-            </View>
+            </Animated.View>
           ) : null}
         </KeyboardAvoidingView>
       </Modal>
@@ -449,18 +762,50 @@ const styles = StyleSheet.create({
   lista: {
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
-    paddingHorizontal: 16,
     borderWidth: 1,
     borderColor: "#E2E8F0",
+    overflow: "hidden",
   },
   divisor: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: "#E2E8F0",
+    marginHorizontal: 16,
+  },
+  linhaDeslizavel: {
+    position: "relative",
+    overflow: "hidden",
+    backgroundColor: "#DC2626",
+  },
+  fundoExcluir: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "#DC2626",
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  botaoExcluirArraste: {
+    width: LARGURA_ACAO_EXCLUIR,
+    height: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  textoExcluirArraste: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "700",
   },
   linha: {
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 12,
+    paddingHorizontal: 16,
+    gap: 10,
+    backgroundColor: "#FFFFFF",
+  },
+  linhaConteudo: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
   },
   icone: {
@@ -498,6 +843,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     padding: 12,
+    marginHorizontal: 16,
     marginBottom: 12,
     borderRadius: 12,
     backgroundColor: "#FEF2F2",
@@ -561,13 +907,12 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "flex-end",
   },
-  modalFundo: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: "rgba(15, 23, 42, 0.45)",
+  modalEscurecimento: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: "rgba(15, 23, 42, 0.4)",
+  },
+  modalAreaFechar: {
+    flex: 1,
   },
   modalFolha: {
     maxHeight: "85%",
