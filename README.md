@@ -386,12 +386,39 @@ Essa é a rota `/tabs/alertas`. A tela carrega o bairro salvo em `users/{uid}`,
 permite trocar por um dos 94 bairros oficiais e mostra o risco histórico do
 bairro selecionado via `useScoreBairro` (`scores/{slug}`).
 
-Os interruptores de notificação **salvam apenas a preferência local** no
+Os interruptores **Chuvas fortes** e **Risco de alagamento** ficam salvos no
 `AsyncStorage` (`@AlertaChuva:{uid}:chuva` e `@AlertaChuva:{uid}:desastre`).
-No Expo Go e na web o app não solicita permissão nativa; fora desses ambientes,
-`alterarNotificacao` importa `expo-notifications` dinamicamente e pede a
-permissão do sistema. O envio real de push ainda não está implementado e
-depende de uma **development build**.
+Com eles ligados, `useNotificacoesAlerta` vigia a previsão e dispara uma
+notificação local quando o modelo entra em alerta: chuva forte e risco de
+alagamento no bairro principal, e risco de alagamento nos bairros favoritos.
+
+#### Horários de alerta
+
+O bloco `HorariosAlerta` (`src/components/horarios-alerta.tsx`) define em
+quais horários os avisos podem tocar. É um CRUD completo:
+
+- **criar**: escolher Madrugada (00:00–06:00), Manhã (06:00–12:00), Tarde
+  (12:00–18:00), Noite (18:00–00:00) ou um horário customizado `HH:MM`;
+- **listar**: os horários aparecem ordenados pelo início;
+- **editar**: trocar o tipo ou o intervalo e ligar/desligar cada horário;
+- **excluir**: remover o horário da lista.
+
+As regras ficam em `src/lib/janelas-alerta.ts`: no máximo 8 horários, cada
+período fixo só uma vez, formato `HH:MM` válido e início diferente do fim.
+Intervalos que passam da meia-noite (ex.: 22:00–02:00) são aceitos. A lista é
+gravada em `users/{uid}.janelasAlerta` no Firestore (validada por
+`janelasValidas` em `firestore.rules`) e em cache no `AsyncStorage`
+(`@AlertaChuva:{uid}:janelas`), pelo hook `useJanelasAlerta` e por
+`src/services/janelas-alerta.ts`. Sem nenhum horário cadastrado, os avisos
+valem o dia todo; com horários, só tocam dentro de um horário ativo. As
+simulações abaixo tocam em qualquer horário, para facilitar o teste.
+
+#### Simular gatilho de alerta
+
+Os botões **Tempo real**, **Chuva moderada** e **Chuva forte** chamam
+`POST /prever/simular` na API e mostram como o app reage a cada cenário. Se
+nenhum aviso estiver ligado, ambos são ativados para o teste. O último disparo
+aparece logo abaixo.
 
 ### `src/components/input.tsx`: componente `Input`
 
