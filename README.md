@@ -34,9 +34,9 @@ npm install
 npx expo start --host lan
 ```
 
-No **Expo Go**, os interruptores de notificação salvam somente a preferência
-local; o envio real de push exige uma development build, porque o Expo Go não
-inclui o módulo nativo do `expo-notifications` no Android (SDK 53+).
+As notificações de alerta são locais: aparecem no Expo Go, em builds nativas
+e no navegador (`Notification` da web). Push remoto, com o app fechado, exige
+uma development build.
 
 ### 2. Rodar o pipeline (opcional)
 
@@ -142,9 +142,8 @@ publicados.
 - **Firebase (Auth + Firestore)**: login/cadastro por email/senha e dados do
   app no Firestore (`users`, `scores` e `bairros`). Configuração em
   `src/lib/firebase.ts`; pacote `firebase` instalado.
-- **expo-notifications**: instalado para as notificações push futuras; no
-  Expo Go os interruptores salvam apenas a preferência local, e o envio real
-  exige uma development build.
+- **expo-notifications**: notificações locais de chuva forte e risco de
+  alagamento (na web, a API `Notification` do navegador).
 - **Docker**: ambiente padronizado para executar o servidor do Expo.
 - **Python + FastAPI**: API local (`src/backend/ml/`) que serve o modelo
   final do PSI3 (Logistic Regression, previsão de chuva em 3 h em 4 classes).
@@ -670,40 +669,35 @@ espaçamentos e alinhamentos separados da estrutura JSX.
 
 1. O aplicativo inicia em `/`, que redireciona para `/tabs/home` (sessão
    restaurada) ou `/login`.
-2. No login, o usuário preenche email e senha e toca em **Entrar**. Com erro,
-   os campos ficam com borda vermelha.
-3. Sem conta, o usuário toca em **Cadastre-se** e escolhe o bairro no cadastro.
-   A conta é criada no Firebase Auth e o perfil (`users/{uid}`) é salvo no
-   Firestore com `createdAt`.
-4. Na aba **Alertas**, o usuário pode trocar o bairro e ativar/desativar as
-   preferências de notificação (salvas localmente no aparelho; o envio real de
-   push depende de uma development build).
-5. A aba **Início** lê `scores/{slug}` e mostra o risco histórico do bairro.
-   Sem histórico, exibe "sem histórico" em vez de inventar um nível.
-6. A previsão de chuva (ML) está disponível por CLI/API em
-   `src/backend/ml/`, mas ainda não é consumida pelo app; ela será combinada
-   com o risco do bairro em uma fase futura.
+2. No login, o usuário preenche email e senha e toca em **Entrar**. Erros
+   aparecem na própria tela, com mensagens em português.
+3. Sem conta, o usuário toca em **Cadastre-se**, escolhe o bairro na busca ou
+   pelo GPS e cria a conta no Firebase Auth. O perfil (`users/{uid}`) é salvo
+   no Firestore com `createdAt`.
+4. A aba **Início** mostra a previsão de chuva das próximas 3 h (modelo final
+   do PSI3) e a chance de alagamento do bairro, que combina a previsão com o
+   histórico de `scores/{slug}`. Os favoritos trocam de bairro com um toque.
+5. Na aba **Alertas**, o usuário troca o bairro, liga os avisos de chuva forte
+   e de alagamento, cadastra os horários em que quer ser avisado e pode
+   simular uma chuva moderada ou forte para ver o alerta disparar.
+6. Quando a previsão entra em alerta dentro de um horário ativo, o app envia
+   uma notificação local.
 
 ## Limitações atuais
 
 - A config do Firebase está hardcoded em `src/lib/firebase.ts` (mover para
   `.env` com `EXPO_PUBLIC_*`).
-- O app usa `users/{uid}` (perfil) e lê `scores/{slug}`/`bairros/{slug}`
-  (somente leitura autenticada). A escrita nessas coleções é feita pelo
-  `scripts/sync-firebase.mjs` com Admin SDK.
-- A previsão de chuva (modelo de ML) está implementada em `src/backend/ml/`
-  com CLI e API, mas ainda não está integrada ao app; o app exibe o risco
-  histórico do bairro e um aviso de integração em desenvolvimento.
-- O modelo de chuva usa 2019–2020 de uma estação (A301). A precisão no
-  limiar de atenção é baixa; o limiar forte é mais preciso, porém cobre menos
-  eventos. Não há validação operacional com dados posteriores a 2020.
-- Os modelos `.joblib` não são versionados; rode `python train.py` em
-  `src/backend/ml` após clonar.
-- As notificações push ainda não são enviadas: os interruptores guardam apenas
-  a preferência local. O `expo-notifications` não carrega no Expo Go (Android,
-  SDK 53+), então o teste no celular usa o Expo Go sem o módulo nativo; para
-  push real será preciso gerar uma development build.
-- A senha fica apenas em memória enquanto o aplicativo está aberto.
+- `scores`, `bairros` e `previsoes` são somente leitura no app; a escrita é
+  feita pelos scripts `sync-firebase.mjs` e `sync-previsao.mjs` com Admin SDK.
+- A previsão só se atualiza ao abrir o app ou puxar a tela; a publicação em
+  `/previsoes/atual` ainda é manual (`npm run sync:previsao:apply`).
+- O modelo usa uma única estação (INMET A301): treino em 2018–2019, validação
+  em 2020 e teste em 2021. A chuva forte é rara (~1,4% das horas), então o
+  alerta forte é mais preciso,
+  porém cobre menos eventos que o de moderada ou forte.
+- As notificações são locais: com o app fechado, só uma development build com
+  push remoto avisaria o usuário.
+- Tocar na notificação abre o app, mas ainda não leva direto à tela do alerta.
 
 ## Arquivos de configuração
 
