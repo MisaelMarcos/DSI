@@ -160,49 +160,68 @@ publicados.
 │   │   ├── _layout.tsx       # Configuração geral das rotas
 │   │   ├── index.tsx         # Redireciona p/ /tabs/home ou /login
 │   │   ├── login.tsx         # Tela de login, rota /login (Firebase Auth)
-│   │   ├── signup.tsx        # Tela de cadastro, rota /signup (Firebase Auth)
+│   │   ├── signup.tsx        # Cadastro com bairro e GPS, rota /signup
 │   │   └── tabs/
 │   │       ├── _layout.tsx   # Abas Início e Alertas
-│   │       ├── home.tsx      # Risco real do bairro (Firestore)
-│   │       └── alertas.tsx   # Risco, bairro e preferências de notificação
+│   │       ├── home.tsx      # Previsão de 3 h e chance de alagamento
+│   │       └── alertas.tsx   # Bairro, avisos, horários e simulador
 │   ├── components/
-│   │   ├── button.tsx        # Botão reutilizável (variantes primary/white)
-│   │   ├── input.tsx         # Campo de texto reutilizável (prop error)
-│   │   └── logo-placeholder.tsx # Logo oficial (src/assets/logo.png)
+│   │   ├── botao-localizacao.tsx  # "Usar minha localização"
+│   │   ├── button.tsx             # Botão reutilizável (prop loading)
+│   │   ├── chips-favoritos.tsx    # Atalhos de bairros favoritos
+│   │   ├── horarios-alerta.tsx    # CRUD dos horários de alerta
+│   │   ├── input.tsx              # Input e InputSenha
+│   │   ├── logo-placeholder.tsx   # Logo oficial (src/assets/logo.png)
+│   │   ├── mensagem-inline.tsx    # Mensagens de erro/aviso/info
+│   │   └── seletor-bairro-modal.tsx # Busca entre os 94 bairros
 │   ├── contexts/
 │   │   ├── authContext.tsx   # Store global do Zustand (campos dos formulários)
 │   │   └── sessionContext.tsx # Sessão do Firebase: restaura login salvo, `logout`
 │   ├── hooks/
-│   │   └── useScoreBairro.ts # Carrega scores/{slug} do Firestore
+│   │   ├── useBairroUsuario.ts      # Bairro do perfil e favoritos
+│   │   ├── useJanelasAlerta.ts      # Horários de alerta do usuário
+│   │   ├── useLocalizacaoBairro.ts  # GPS → bairro mais próximo
+│   │   ├── useNotificacoesAlerta.ts # Preferências e disparo dos avisos
+│   │   ├── usePrevisaoChuva.ts      # Previsão de 3 h e simulação
+│   │   ├── useScoreBairro.ts        # scores/{slug} de um bairro
+│   │   └── useScoresBairros.ts      # scores de vários bairros
 │   ├── lib/
-│   │   ├── bairros.ts        # Lista oficial, normalização e slug do bairro
+│   │   ├── bairros.ts        # Normalização, slug e bairro mais próximo
+│   │   ├── favoritos.ts      # Limite e regras dos favoritos
 │   │   ├── firebase.ts       # init do Firebase; exporta `auth` e `db`
 │   │   ├── firebase-errors.ts # Códigos auth/* → mensagens amigáveis PT-BR
+│   │   ├── janelas-alerta.ts # Regras dos horários de alerta
 │   │   └── risco.ts          # Níveis, cores e textos do risco
 │   ├── services/
+│   │   ├── janelas-alerta.ts # Horários no Firestore + cache local
+│   │   ├── notificacoes.ts   # Notificações locais (expo-notifications)
+│   │   ├── previsao.ts       # /previsoes/atual e API /prever/*
 │   │   └── scores.ts         # Leitura tipada de scores/{slug}
 │   ├── data/
-│   │   └── bairros.ts        # 94 bairros oficiais (gerado pelo pipeline)
+│   │   ├── bairros.ts             # 94 bairros oficiais (gerado pelo pipeline)
+│   │   └── bairros-coordenadas.ts # Centro de cada bairro (GPS)
 │   ├── backend/
-│   │   ├── types.ts          # Contratos de auth (uso futuro)
-│   │   ├── auth.repository.ts # Interface p/ camadas futuras de persistência
-│   │   ├── auth.service.ts   # Service legado (telas usam Firebase direto)
-│   │   ├── firebase.config.template.ts # Template de config (vazio)
+│   │   ├── types.ts, auth.*.ts # Contratos de auth (registro)
 │   │   ├── README.md         # Guia para o time de backend
 │   │   ├── pipeline/         # Coleta de dados de alagamento (Python)
-│   │   └── ml/               # Previsão de chuva (INMET + Open-Meteo)
+│   │   └── ml/               # Modelo final do PSI3 + API FastAPI
 │   ├── theme.ts              # Tokens de cor/raio/espaçamento
 │   └── assets/               # img1, img2 e logo.png usadas nas telas
 ├── dados/
 │   └── clima/                # CSV do INMET, features Open-Meteo e README
 ├── docs/
+│   ├── api-ml.md             # Endpoints da API de previsão
+│   ├── bairros-risco.md      # Relatório de risco por bairro (gerado)
 │   ├── design-referencias.md # Guia de design travado com o time
-│   ├── bairros-risco.md     # Relatório de risco por bairro (gerado)
-│   ├── ml-resultados.md     # Métricas do modelo de chuva (gerado)
+│   ├── documento-projeto.md  # Documento do projeto
+│   ├── ml-resultados.md      # Métricas do primeiro modelo (registro)
 │   └── plano-integracao-ml.md # Plano de integração do ML
 ├── scripts/
+│   ├── firebase-smoke.mjs   # Teste rápido de Auth + Firestore
 │   ├── start-docker.ps1     # Detecta o IP e inicia o Docker (-Fresh, -HostIp)
-│   └── sync-firebase.mjs    # Envia bairros/scores para o Firestore (Admin REST)
+│   ├── sync-firebase.mjs    # Envia bairros/scores para o Firestore (Admin REST)
+│   └── sync-previsao.mjs    # Publica a previsão em /previsoes/atual
+├── firestore.rules           # Regras do Firestore (users, scores, previsoes…)
 ├── metro.config.js           # Metro + watcher.healthCheck p/ Docker Windows
 ├── Dockerfile                # Imagem de desenvolvimento
 ├── docker-compose.yml        # Serviço do Expo
