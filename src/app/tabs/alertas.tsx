@@ -95,8 +95,8 @@ export default function Alertas() {
         !preferencias.chuva &&
         !preferencias.desastre
       ) {
-        await alternarPreferencia("chuva", true);
-        await alternarPreferencia("desastre", true);
+        await alterarNotificacao("chuva", true);
+        await alterarNotificacao("desastre", true);
       }
 
       if (cenario !== "real") {
