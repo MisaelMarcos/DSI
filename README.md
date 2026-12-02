@@ -1,7 +1,42 @@
-# DSI
+# Alerta Chuva Recife (DSI)
 
-Aplicativo React Native criado com Expo Router e executado em modo de
-desenvolvimento dentro do Docker.
+Aplicativo React Native + Expo que avisa quando vai chover forte e qual a
+chance de alagamento no seu bairro do Recife. A previsão vem do modelo final
+do projeto de PISI 3 ([PSI3](https://github.com/MisaelMarcos/PSI3)), servido
+por uma API FastAPI, e o risco de cada um dos 94 bairros vem de um pipeline
+de notícias e dados públicos sincronizado com o Firebase.
+
+| Entrada | Início | Alertas | Alerta simulado |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/prints/00_login.png" width="190"> | <img src="docs/prints/04_inicio_bairro_risco_alto.png" width="190"> | <img src="docs/prints/05_alertas_configuracao.png" width="190"> | <img src="docs/prints/07_alerta_chuva_forte_simulado.png" width="190"> |
+
+Todas as telas em [`docs/prints/`](docs/prints/).
+
+**O que o app faz**
+
+- Login e cadastro com Firebase Auth, escolhendo o bairro pela busca ou GPS.
+- Previsão de chuva para as próximas 3 h, com chance calibrada.
+- Chance de alagamento do bairro, combinando previsão e histórico.
+- Bairros favoritos como atalhos na tela inicial.
+- Avisos de chuva forte e de alagamento, com horários de alerta configuráveis
+  (criar, listar, editar e excluir).
+- Simulador de chuva moderada/forte para testar o disparo dos alertas.
+
+**Rodar rápido na web** (dois terminais):
+
+```powershell
+cd src/backend/ml; py -m venv .venv; .venv\Scripts\activate
+pip install -r requirements.txt; python collect_inmet.py
+python -m uvicorn api:app --port 8000
+```
+
+```powershell
+npm install
+npm run web
+```
+
+Abra http://localhost:8081, crie uma conta e escolha o bairro. Para o celular,
+veja o checklist abaixo.
 
 ## Checklist de execução
 
@@ -34,9 +69,9 @@ npm install
 npx expo start --host lan
 ```
 
-No **Expo Go**, os interruptores de notificação salvam somente a preferência
-local; o envio real de push exige uma development build, porque o Expo Go não
-inclui o módulo nativo do `expo-notifications` no Android (SDK 53+).
+As notificações de alerta são locais: aparecem no Expo Go, em builds nativas
+e no navegador (`Notification` da web). Push remoto, com o app fechado, exige
+uma development build.
 
 ### 2. Rodar o pipeline (opcional)
 
@@ -65,18 +100,18 @@ Em um clone novo, rode os coletores antes de `extrair_bairros.py`.
 ### 2.1 Rodar o modelo de chuva (opcional)
 
 O módulo de ML usa a chuva observada do INMET A301 e features atmosféricas
-do Open-Meteo. As bases já estão em `dados/clima/`; os modelos treinados e
-os relatórios gerados não são versionados.
+do Open-Meteo. O modelo final do PSI3 já vem congelado em
+`modelo_final/modelo_chuva.json` (com hash conferido na carga), então não é
+preciso treinar nada.
 
 ```powershell
 cd src/backend/ml
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python train.py
 ```
 
-Depois do treino, para coletar a observação atual e gerar uma previsão:
+Para coletar a observação atual e gerar uma previsão:
 
 ```powershell
 python collect_inmet.py
@@ -90,8 +125,11 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 ```
 
 Detalhes de alvos, métricas, limiares e contrato da API em
-`src/backend/ml/README.md` e `docs/ml-resultados.md`. O app ainda não consome
-essa API; a integração com o Firestore e o score do bairro é a próxima fase.
+`src/backend/ml/README.md` e `docs/api-ml.md`. O app consome a previsão em
+`src/services/previsao.ts`: lê `/previsoes/atual` no Firestore e, se o
+documento não existir, chama `GET /prever/atual` na API (`localhost:8000` na
+web, o IP da LAN no Expo Go ou `EXPO_PUBLIC_ML_API_URL`). Para publicar a
+previsão no Firestore: `npm run sync:previsao:apply`.
 
 ### 3. Sincronizar com o Firestore (opcional)
 
@@ -139,9 +177,8 @@ publicados.
 - **Firebase (Auth + Firestore)**: login/cadastro por email/senha e dados do
   app no Firestore (`users`, `scores` e `bairros`). Configuração em
   `src/lib/firebase.ts`; pacote `firebase` instalado.
-- **expo-notifications**: instalado para as notificações push futuras; no
-  Expo Go os interruptores salvam apenas a preferência local, e o envio real
-  exige uma development build.
+- **expo-notifications**: notificações locais de chuva forte e risco de
+  alagamento (na web, a API `Notification` do navegador).
 - **Docker**: ambiente padronizado para executar o servidor do Expo.
 - **Python + FastAPI**: API local (`src/backend/ml/`) que serve o modelo
   final do PSI3 (Logistic Regression, previsão de chuva em 3 h em 4 classes).
@@ -157,49 +194,68 @@ publicados.
 │   │   ├── _layout.tsx       # Configuração geral das rotas
 │   │   ├── index.tsx         # Redireciona p/ /tabs/home ou /login
 │   │   ├── login.tsx         # Tela de login, rota /login (Firebase Auth)
-│   │   ├── signup.tsx        # Tela de cadastro, rota /signup (Firebase Auth)
+│   │   ├── signup.tsx        # Cadastro com bairro e GPS, rota /signup
 │   │   └── tabs/
 │   │       ├── _layout.tsx   # Abas Início e Alertas
-│   │       ├── home.tsx      # Risco real do bairro (Firestore)
-│   │       └── alertas.tsx   # Risco, bairro e preferências de notificação
+│   │       ├── home.tsx      # Previsão de 3 h e chance de alagamento
+│   │       └── alertas.tsx   # Bairro, avisos, horários e simulador
 │   ├── components/
-│   │   ├── button.tsx        # Botão reutilizável (variantes primary/white)
-│   │   ├── input.tsx         # Campo de texto reutilizável (prop error)
-│   │   └── logo-placeholder.tsx # Logo oficial (src/assets/logo.png)
+│   │   ├── botao-localizacao.tsx  # "Usar minha localização"
+│   │   ├── button.tsx             # Botão reutilizável (prop loading)
+│   │   ├── chips-favoritos.tsx    # Atalhos de bairros favoritos
+│   │   ├── horarios-alerta.tsx    # CRUD dos horários de alerta
+│   │   ├── input.tsx              # Input e InputSenha
+│   │   ├── logo-placeholder.tsx   # Logo oficial (src/assets/logo.png)
+│   │   ├── mensagem-inline.tsx    # Mensagens de erro/aviso/info
+│   │   └── seletor-bairro-modal.tsx # Busca entre os 94 bairros
 │   ├── contexts/
 │   │   ├── authContext.tsx   # Store global do Zustand (campos dos formulários)
 │   │   └── sessionContext.tsx # Sessão do Firebase: restaura login salvo, `logout`
 │   ├── hooks/
-│   │   └── useScoreBairro.ts # Carrega scores/{slug} do Firestore
+│   │   ├── useBairroUsuario.ts      # Bairro do perfil e favoritos
+│   │   ├── useJanelasAlerta.ts      # Horários de alerta do usuário
+│   │   ├── useLocalizacaoBairro.ts  # GPS → bairro mais próximo
+│   │   ├── useNotificacoesAlerta.ts # Preferências e disparo dos avisos
+│   │   ├── usePrevisaoChuva.ts      # Previsão de 3 h e simulação
+│   │   ├── useScoreBairro.ts        # scores/{slug} de um bairro
+│   │   └── useScoresBairros.ts      # scores de vários bairros
 │   ├── lib/
-│   │   ├── bairros.ts        # Lista oficial, normalização e slug do bairro
+│   │   ├── bairros.ts        # Normalização, slug e bairro mais próximo
+│   │   ├── favoritos.ts      # Limite e regras dos favoritos
 │   │   ├── firebase.ts       # init do Firebase; exporta `auth` e `db`
 │   │   ├── firebase-errors.ts # Códigos auth/* → mensagens amigáveis PT-BR
+│   │   ├── janelas-alerta.ts # Regras dos horários de alerta
 │   │   └── risco.ts          # Níveis, cores e textos do risco
 │   ├── services/
+│   │   ├── janelas-alerta.ts # Horários no Firestore + cache local
+│   │   ├── notificacoes.ts   # Notificações locais (expo-notifications)
+│   │   ├── previsao.ts       # /previsoes/atual e API /prever/*
 │   │   └── scores.ts         # Leitura tipada de scores/{slug}
 │   ├── data/
-│   │   └── bairros.ts        # 94 bairros oficiais (gerado pelo pipeline)
+│   │   ├── bairros.ts             # 94 bairros oficiais (gerado pelo pipeline)
+│   │   └── bairros-coordenadas.ts # Centro de cada bairro (GPS)
 │   ├── backend/
-│   │   ├── types.ts          # Contratos de auth (uso futuro)
-│   │   ├── auth.repository.ts # Interface p/ camadas futuras de persistência
-│   │   ├── auth.service.ts   # Service legado (telas usam Firebase direto)
-│   │   ├── firebase.config.template.ts # Template de config (vazio)
+│   │   ├── types.ts, auth.*.ts # Contratos de auth (registro)
 │   │   ├── README.md         # Guia para o time de backend
 │   │   ├── pipeline/         # Coleta de dados de alagamento (Python)
-│   │   └── ml/               # Previsão de chuva (INMET + Open-Meteo)
+│   │   └── ml/               # Modelo final do PSI3 + API FastAPI
 │   ├── theme.ts              # Tokens de cor/raio/espaçamento
 │   └── assets/               # img1, img2 e logo.png usadas nas telas
 ├── dados/
 │   └── clima/                # CSV do INMET, features Open-Meteo e README
 ├── docs/
+│   ├── api-ml.md             # Endpoints da API de previsão
+│   ├── bairros-risco.md      # Relatório de risco por bairro (gerado)
 │   ├── design-referencias.md # Guia de design travado com o time
-│   ├── bairros-risco.md     # Relatório de risco por bairro (gerado)
-│   ├── ml-resultados.md     # Métricas do modelo de chuva (gerado)
+│   ├── documento-projeto.md  # Documento do projeto
+│   ├── ml-resultados.md      # Métricas do primeiro modelo (registro)
 │   └── plano-integracao-ml.md # Plano de integração do ML
 ├── scripts/
+│   ├── firebase-smoke.mjs   # Teste rápido de Auth + Firestore
 │   ├── start-docker.ps1     # Detecta o IP e inicia o Docker (-Fresh, -HostIp)
-│   └── sync-firebase.mjs    # Envia bairros/scores para o Firestore (Admin REST)
+│   ├── sync-firebase.mjs    # Envia bairros/scores para o Firestore (Admin REST)
+│   └── sync-previsao.mjs    # Publica a previsão em /previsoes/atual
+├── firestore.rules           # Regras do Firestore (users, scores, previsoes…)
 ├── metro.config.js           # Metro + watcher.healthCheck p/ Docker Windows
 ├── Dockerfile                # Imagem de desenvolvimento
 ├── docker-compose.yml        # Serviço do Expo
@@ -364,18 +420,20 @@ Esse link retorna para a tela de login.
 ### `src/app/tabs/home.tsx`: dashboard
 
 Essa é a rota `/tabs/home`, acessada após login ou cadastro válido. O app lê
-o bairro do perfil em `users/{uid}` e o risco em `scores/{slug}` (Firestore) e
-mostra:
+o bairro do perfil em `users/{uid}`, a previsão em `usePrevisaoChuva` e o
+risco em `scores/{slug}` (Firestore) e mostra:
 
-- nível de risco histórico (alto/médio/baixo/sem histórico), score 0–100,
-  ocorrências e elevação do bairro;
-- dados de atualização e a fonte dos dados;
-- aviso de que a previsão de chuva (ML) ainda está em desenvolvimento;
+- o bairro atual e os atalhos de bairros favoritos (`ChipsFavoritos`, até 3);
+- **Previsão para as próximas 3h**: chance calibrada de chuva, estado do
+  tempo e os cards *Moderada ou forte*, *Chuva forte* e *Última hora*;
+- **Chance de alagamento** no bairro: percentual com barra de nível, rótulo
+  e histórico local, além da chance caso chova moderado ou forte;
+- puxar a tela para baixo recarrega a previsão;
 - `Sair da conta`, que chama `logout()` de `useSession`.
 
-Bairros sem ocorrências são exibidos como **sem histórico** — o app não
-inventa um nível de risco para eles. A previsão meteorológica mockada foi
-removida.
+As porcentagens exibidas são as chances calibradas (`chance*` em
+`src/services/previsao.ts`), e não os scores brutos do modelo. Bairros sem
+ocorrências aparecem como **sem histórico**, sem um nível de risco inventado.
 
 ### `src/app/tabs/alertas.tsx`: bairro e preferências
 
@@ -383,12 +441,39 @@ Essa é a rota `/tabs/alertas`. A tela carrega o bairro salvo em `users/{uid}`,
 permite trocar por um dos 94 bairros oficiais e mostra o risco histórico do
 bairro selecionado via `useScoreBairro` (`scores/{slug}`).
 
-Os interruptores de notificação **salvam apenas a preferência local** no
+Os interruptores **Chuvas fortes** e **Risco de alagamento** ficam salvos no
 `AsyncStorage` (`@AlertaChuva:{uid}:chuva` e `@AlertaChuva:{uid}:desastre`).
-No Expo Go e na web o app não solicita permissão nativa; fora desses ambientes,
-`alterarNotificacao` importa `expo-notifications` dinamicamente e pede a
-permissão do sistema. O envio real de push ainda não está implementado e
-depende de uma **development build**.
+Com eles ligados, `useNotificacoesAlerta` vigia a previsão e dispara uma
+notificação local quando o modelo entra em alerta: chuva forte e risco de
+alagamento no bairro principal, e risco de alagamento nos bairros favoritos.
+
+#### Horários de alerta
+
+O bloco `HorariosAlerta` (`src/components/horarios-alerta.tsx`) define em
+quais horários os avisos podem tocar. É um CRUD completo:
+
+- **criar**: escolher Madrugada (00:00–06:00), Manhã (06:00–12:00), Tarde
+  (12:00–18:00), Noite (18:00–00:00) ou um horário customizado `HH:MM`;
+- **listar**: os horários aparecem ordenados pelo início;
+- **editar**: trocar o tipo ou o intervalo e ligar/desligar cada horário;
+- **excluir**: remover o horário da lista.
+
+As regras ficam em `src/lib/janelas-alerta.ts`: no máximo 8 horários, cada
+período fixo só uma vez, formato `HH:MM` válido e início diferente do fim.
+Intervalos que passam da meia-noite (ex.: 22:00–02:00) são aceitos. A lista é
+gravada em `users/{uid}.janelasAlerta` no Firestore (validada por
+`janelasValidas` em `firestore.rules`) e em cache no `AsyncStorage`
+(`@AlertaChuva:{uid}:janelas`), pelo hook `useJanelasAlerta` e por
+`src/services/janelas-alerta.ts`. Sem nenhum horário cadastrado, os avisos
+valem o dia todo; com horários, só tocam dentro de um horário ativo. As
+simulações abaixo tocam em qualquer horário, para facilitar o teste.
+
+#### Simular gatilho de alerta
+
+Os botões **Tempo real**, **Chuva moderada** e **Chuva forte** chamam
+`POST /prever/simular` na API e mostram como o app reage a cada cenário. Se
+nenhum aviso estiver ligado, ambos são ativados para o teste. O último disparo
+aparece logo abaixo.
 
 ### `src/components/input.tsx`: componente `Input`
 
@@ -619,40 +704,35 @@ espaçamentos e alinhamentos separados da estrutura JSX.
 
 1. O aplicativo inicia em `/`, que redireciona para `/tabs/home` (sessão
    restaurada) ou `/login`.
-2. No login, o usuário preenche email e senha e toca em **Entrar**. Com erro,
-   os campos ficam com borda vermelha.
-3. Sem conta, o usuário toca em **Cadastre-se** e escolhe o bairro no cadastro.
-   A conta é criada no Firebase Auth e o perfil (`users/{uid}`) é salvo no
-   Firestore com `createdAt`.
-4. Na aba **Alertas**, o usuário pode trocar o bairro e ativar/desativar as
-   preferências de notificação (salvas localmente no aparelho; o envio real de
-   push depende de uma development build).
-5. A aba **Início** lê `scores/{slug}` e mostra o risco histórico do bairro.
-   Sem histórico, exibe "sem histórico" em vez de inventar um nível.
-6. A previsão de chuva (ML) está disponível por CLI/API em
-   `src/backend/ml/`, mas ainda não é consumida pelo app; ela será combinada
-   com o risco do bairro em uma fase futura.
+2. No login, o usuário preenche email e senha e toca em **Entrar**. Erros
+   aparecem na própria tela, com mensagens em português.
+3. Sem conta, o usuário toca em **Cadastre-se**, escolhe o bairro na busca ou
+   pelo GPS e cria a conta no Firebase Auth. O perfil (`users/{uid}`) é salvo
+   no Firestore com `createdAt`.
+4. A aba **Início** mostra a previsão de chuva das próximas 3 h (modelo final
+   do PSI3) e a chance de alagamento do bairro, que combina a previsão com o
+   histórico de `scores/{slug}`. Os favoritos trocam de bairro com um toque.
+5. Na aba **Alertas**, o usuário troca o bairro, liga os avisos de chuva forte
+   e de alagamento, cadastra os horários em que quer ser avisado e pode
+   simular uma chuva moderada ou forte para ver o alerta disparar.
+6. Quando a previsão entra em alerta dentro de um horário ativo, o app envia
+   uma notificação local.
 
 ## Limitações atuais
 
 - A config do Firebase está hardcoded em `src/lib/firebase.ts` (mover para
   `.env` com `EXPO_PUBLIC_*`).
-- O app usa `users/{uid}` (perfil) e lê `scores/{slug}`/`bairros/{slug}`
-  (somente leitura autenticada). A escrita nessas coleções é feita pelo
-  `scripts/sync-firebase.mjs` com Admin SDK.
-- A previsão de chuva (modelo de ML) está implementada em `src/backend/ml/`
-  com CLI e API, mas ainda não está integrada ao app; o app exibe o risco
-  histórico do bairro e um aviso de integração em desenvolvimento.
-- O modelo de chuva usa 2019–2020 de uma estação (A301). A precisão no
-  limiar de atenção é baixa; o limiar forte é mais preciso, porém cobre menos
-  eventos. Não há validação operacional com dados posteriores a 2020.
-- Os modelos `.joblib` não são versionados; rode `python train.py` em
-  `src/backend/ml` após clonar.
-- As notificações push ainda não são enviadas: os interruptores guardam apenas
-  a preferência local. O `expo-notifications` não carrega no Expo Go (Android,
-  SDK 53+), então o teste no celular usa o Expo Go sem o módulo nativo; para
-  push real será preciso gerar uma development build.
-- A senha fica apenas em memória enquanto o aplicativo está aberto.
+- `scores`, `bairros` e `previsoes` são somente leitura no app; a escrita é
+  feita pelos scripts `sync-firebase.mjs` e `sync-previsao.mjs` com Admin SDK.
+- A previsão só se atualiza ao abrir o app ou puxar a tela; a publicação em
+  `/previsoes/atual` ainda é manual (`npm run sync:previsao:apply`).
+- O modelo usa uma única estação (INMET A301): treino em 2018–2019, validação
+  em 2020 e teste em 2021. A chuva forte é rara (~1,4% das horas), então o
+  alerta forte é mais preciso,
+  porém cobre menos eventos que o de moderada ou forte.
+- As notificações são locais: com o app fechado, só uma development build com
+  push remoto avisaria o usuário.
+- Tocar na notificação abre o app, mas ainda não leva direto à tela do alerta.
 
 ## Arquivos de configuração
 
