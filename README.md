@@ -11,6 +11,7 @@ de notícias e dados públicos sincronizado com o Firebase.
 | <img src="docs/prints/00_login.png" width="190"> | <img src="docs/prints/04_inicio_bairro_risco_alto.png" width="190"> | <img src="docs/prints/05_alertas_configuracao.png" width="190"> | <img src="docs/prints/07_alerta_chuva_forte_simulado.png" width="190"> |
 
 Todas as telas em [`docs/prints/`](docs/prints/).
+Os testes ponta a ponta (21 testes em 3 fluxos, com prints) estão em [`docs/testes-e2e.md`](docs/testes-e2e.md).
 
 **O que o app faz**
 
