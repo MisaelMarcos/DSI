@@ -1,12 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 
 import { useSession } from "@/contexts/sessionContext";
 import { useBairroUsuario } from "@/hooks/useBairroUsuario";
+import { useJanelasAlerta } from "@/hooks/useJanelasAlerta";
 import { usePrevisaoChuva } from "@/hooks/usePrevisaoChuva";
 import { useScoreBairro } from "@/hooks/useScoreBairro";
 import { useScoresBairros } from "@/hooks/useScoresBairros";
+import { dentroDeAlgumaJanela } from "@/lib/janelas-alerta";
 import {
   avaliarGatilhosDeAlerta,
   carregarPreferenciasNotificacao,
@@ -149,6 +151,18 @@ export function useMonitorGatilhoAlertas() {
   const { previsao } = usePrevisaoChuva();
   const { preferencias, seqSimulacao, registrarDisparo } =
     usePreferenciasNotificacao();
+  const { janelas } = useJanelasAlerta();
+  const [minutoAtual, setMinutoAtual] = useState(() =>
+    Math.floor(Date.now() / 60000),
+  );
+
+  useEffect(() => {
+    const intervalo = setInterval(
+      () => setMinutoAtual(Math.floor(Date.now() / 60000)),
+      60000,
+    );
+    return () => clearInterval(intervalo);
+  }, []);
 
   // Só vigia favoritos quando o alerta de alagamento está ligado.
   const favoritosVigiados = useMemo(
@@ -193,6 +207,8 @@ export function useMonitorGatilhoAlertas() {
       ? `::s${seqSimulacao}`
       : "";
 
+    if (!sufixoSim && !dentroDeAlgumaJanela(janelas, new Date())) return;
+
     let cancelado = false;
 
     async function verificarEDisparar() {
@@ -234,5 +250,7 @@ export function useMonitorGatilhoAlertas() {
     preferencias,
     seqSimulacao,
     registrarDisparo,
+    janelas,
+    minutoAtual,
   ]);
 }

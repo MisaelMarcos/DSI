@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { HorariosAlerta } from "@/components/horarios-alerta";
 import {
   MensagemInline,
   type Mensagem,
@@ -223,6 +224,8 @@ export default function Alertas() {
             </View>
           </View>
         </View>
+
+        <HorariosAlerta />
 
         {/* SIMULADOR DE GATILHO (TESTE DE DISPARO) */}
         <View style={styles.secao}>

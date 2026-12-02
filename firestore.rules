@@ -16,6 +16,12 @@ service cloud.firestore {
             && dados.bairrosFavoritos.size() <= 3);
     }
 
+    function janelasValidas(dados) {
+      return !('janelasAlerta' in dados)
+        || (dados.janelasAlerta is list
+            && dados.janelasAlerta.size() <= 8);
+    }
+
     // Coleção principal do app: perfil do usuário
     // Cada usuário só lê/escreve o próprio documento users/{uid}
     match /users/{userId} {
@@ -25,6 +31,7 @@ service cloud.firestore {
         && request.resource.data.bairro is string
         && request.resource.data.createdAt is string
         && favoritosValidos(request.resource.data)
+        && janelasValidas(request.resource.data)
         // impede gravar senha em texto puro
         && !('password' in request.resource.data)
         && !('senha' in request.resource.data)
@@ -35,6 +42,7 @@ service cloud.firestore {
       allow update: if isOwner(userId)
         && request.resource.data.uid == resource.data.uid
         && favoritosValidos(request.resource.data)
+        && janelasValidas(request.resource.data)
         && !('password' in request.resource.data)
         && !('senha' in request.resource.data);
 
