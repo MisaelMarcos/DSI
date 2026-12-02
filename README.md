@@ -367,18 +367,20 @@ Esse link retorna para a tela de login.
 ### `src/app/tabs/home.tsx`: dashboard
 
 Essa é a rota `/tabs/home`, acessada após login ou cadastro válido. O app lê
-o bairro do perfil em `users/{uid}` e o risco em `scores/{slug}` (Firestore) e
-mostra:
+o bairro do perfil em `users/{uid}`, a previsão em `usePrevisaoChuva` e o
+risco em `scores/{slug}` (Firestore) e mostra:
 
-- nível de risco histórico (alto/médio/baixo/sem histórico), score 0–100,
-  ocorrências e elevação do bairro;
-- dados de atualização e a fonte dos dados;
-- aviso de que a previsão de chuva (ML) ainda está em desenvolvimento;
+- o bairro atual e os atalhos de bairros favoritos (`ChipsFavoritos`, até 3);
+- **Previsão para as próximas 3h**: chance calibrada de chuva, estado do
+  tempo e os cards *Moderada ou forte*, *Chuva forte* e *Última hora*;
+- **Chance de alagamento** no bairro: percentual com barra de nível, rótulo
+  e histórico local, além da chance caso chova moderado ou forte;
+- puxar a tela para baixo recarrega a previsão;
 - `Sair da conta`, que chama `logout()` de `useSession`.
 
-Bairros sem ocorrências são exibidos como **sem histórico** — o app não
-inventa um nível de risco para eles. A previsão meteorológica mockada foi
-removida.
+As porcentagens exibidas são as chances calibradas (`chance*` em
+`src/services/previsao.ts`), e não os scores brutos do modelo. Bairros sem
+ocorrências aparecem como **sem histórico**, sem um nível de risco inventado.
 
 ### `src/app/tabs/alertas.tsx`: bairro e preferências
 
