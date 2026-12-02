@@ -108,9 +108,10 @@ export function usePreferenciasNotificacao() {
       }
 
       await salvarPreferenciaNotificacao(user.uid, categoria, ativar);
+      // Lê o estado atual da store: duas chamadas seguidas não se sobrescrevem.
       definirEstado({
         preferencias: {
-          ...preferencias,
+          ...useNotificacaoStore.getState().preferencias,
           [categoria]: ativar,
         },
       });
