@@ -65,18 +65,18 @@ Em um clone novo, rode os coletores antes de `extrair_bairros.py`.
 ### 2.1 Rodar o modelo de chuva (opcional)
 
 O módulo de ML usa a chuva observada do INMET A301 e features atmosféricas
-do Open-Meteo. As bases já estão em `dados/clima/`; os modelos treinados e
-os relatórios gerados não são versionados.
+do Open-Meteo. O modelo final do PSI3 já vem congelado em
+`modelo_final/modelo_chuva.json` (com hash conferido na carga), então não é
+preciso treinar nada.
 
 ```powershell
 cd src/backend/ml
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python train.py
 ```
 
-Depois do treino, para coletar a observação atual e gerar uma previsão:
+Para coletar a observação atual e gerar uma previsão:
 
 ```powershell
 python collect_inmet.py
@@ -90,8 +90,11 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 ```
 
 Detalhes de alvos, métricas, limiares e contrato da API em
-`src/backend/ml/README.md` e `docs/ml-resultados.md`. O app ainda não consome
-essa API; a integração com o Firestore e o score do bairro é a próxima fase.
+`src/backend/ml/README.md` e `docs/api-ml.md`. O app consome a previsão em
+`src/services/previsao.ts`: lê `/previsoes/atual` no Firestore e, se o
+documento não existir, chama `GET /prever/atual` na API (`localhost:8000` na
+web, o IP da LAN no Expo Go ou `EXPO_PUBLIC_ML_API_URL`). Para publicar a
+previsão no Firestore: `npm run sync:previsao:apply`.
 
 ### 3. Sincronizar com o Firestore (opcional)
 
