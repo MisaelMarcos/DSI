@@ -1,7 +1,42 @@
-# DSI
+# Alerta Chuva Recife (DSI)
 
-Aplicativo React Native criado com Expo Router e executado em modo de
-desenvolvimento dentro do Docker.
+Aplicativo React Native + Expo que avisa quando vai chover forte e qual a
+chance de alagamento no seu bairro do Recife. A previsão vem do modelo final
+do projeto de PISI 3 ([PSI3](https://github.com/MisaelMarcos/PSI3)), servido
+por uma API FastAPI, e o risco de cada um dos 94 bairros vem de um pipeline
+de notícias e dados públicos sincronizado com o Firebase.
+
+| Entrada | Início | Alertas | Alerta simulado |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/prints/00_login.png" width="190"> | <img src="docs/prints/04_inicio_bairro_risco_alto.png" width="190"> | <img src="docs/prints/05_alertas_configuracao.png" width="190"> | <img src="docs/prints/07_alerta_chuva_forte_simulado.png" width="190"> |
+
+Todas as telas em [`docs/prints/`](docs/prints/).
+
+**O que o app faz**
+
+- Login e cadastro com Firebase Auth, escolhendo o bairro pela busca ou GPS.
+- Previsão de chuva para as próximas 3 h, com chance calibrada.
+- Chance de alagamento do bairro, combinando previsão e histórico.
+- Bairros favoritos como atalhos na tela inicial.
+- Avisos de chuva forte e de alagamento, com horários de alerta configuráveis
+  (criar, listar, editar e excluir).
+- Simulador de chuva moderada/forte para testar o disparo dos alertas.
+
+**Rodar rápido na web** (dois terminais):
+
+```powershell
+cd src/backend/ml; py -m venv .venv; .venv\Scripts\activate
+pip install -r requirements.txt; python collect_inmet.py
+python -m uvicorn api:app --port 8000
+```
+
+```powershell
+npm install
+npm run web
+```
+
+Abra http://localhost:8081, crie uma conta e escolha o bairro. Para o celular,
+veja o checklist abaixo.
 
 ## Checklist de execução
 
